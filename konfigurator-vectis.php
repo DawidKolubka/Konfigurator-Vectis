@@ -8,7 +8,7 @@ add_action('init', 'kv_repair_data');
 Plugin Name: Konfigurator Vectis
 Plugin URI: https://github.com/DawidKolubka/Konfigurator-Vectis
 Description: Wtyczka do zarządzania zamówieniami niezależnie od WooCommerce + konfigurator
-Version: 0.11
+Version: 0.12
 Author: Dawid Kolubka
 Author URI: https://net-help.pl.pl/
 License: GPL2
@@ -37,6 +37,10 @@ require_once plugin_dir_path(__FILE__) . 'includes/konfigurator/data_integrity.p
 
 // Załaduj system ról
 require_once plugin_dir_path(__FILE__) . 'includes/roles.php';
+require_once plugin_dir_path(__FILE__) . 'includes/workflow.php';
+require_once plugin_dir_path(__FILE__) . 'includes/pricing.php';
+require_once plugin_dir_path(__FILE__) . 'includes/accounts.php';
+require_once plugin_dir_path(__FILE__) . 'includes/order-documents.php';
 
 // Załaduj system powiadomień
 require_once plugin_dir_path(__FILE__) . 'includes/notifications.php';
@@ -295,10 +299,16 @@ add_action('plugins_loaded', 'kv_check_db_structure');
 function kv_check_db_structure() {
     // Sprawdź wersję struktury bazy danych
     $db_version = get_option('kv_db_version', '0');
-    $current_version = '1.1'; // Aktualna wersja struktury - zwiększona dla tabeli komentarzy
+    $current_version = '1.2'; // Aktualna wersja struktury - zwiększona dla tabeli komentarzy
     
     if (version_compare($db_version, $current_version, '<')) {
         kv_create_orders_table(); // To automatycznie zaktualizuje strukturę i utworzy tabelę komentarzy
+        global $wpdb;
+        $columns = $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}vectis_orders");
+        if (array_diff(array('handed_over_at', 'tracking_number'), $columns ?: array())) {
+            error_log('KV: Aktualizacja struktury nie powiodła się; zostanie ponowiona.');
+            return;
+        }
         update_option('kv_db_version', $current_version);
         error_log('KV: Zaktualizowano strukturę bazy danych do wersji ' . $current_version);
     }

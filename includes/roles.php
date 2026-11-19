@@ -27,12 +27,12 @@ function kv_get_user_configurator_role($user_id = null) {
     }
     
     if (!$user_id) {
-        return 'klient'; // Dla niezalogowanych użytkowników
+        return ''; // Brak dostępu bez konta WordPress
     }
     
     $user = get_user_by('id', $user_id);
     if (!$user) {
-        return 'klient';
+        return '';
     }
     
     $mapping = kv_get_user_role_mapping();
@@ -47,7 +47,7 @@ function kv_get_user_configurator_role($user_id = null) {
         }
     }
     
-    return 'klient'; // Domyślna rola
+    return ''; // Domyślna rola
 }
 
 /**
@@ -65,7 +65,8 @@ function kv_user_has_role($required_role, $user_id = null) {
     );
     
     $user_level = isset($role_hierarchy[$user_role]) ? $role_hierarchy[$user_role] : 1;
-    $required_level = isset($role_hierarchy[$required_role]) ? $role_hierarchy[$required_role] : 1;
+    $required_level = isset($role_hierarchy[$required_role]) ? $role_hierarchy[$required_role] : PHP_INT_MAX;
+    if (!$user_role) return false;
     
     return $user_level >= $required_level;
 }
@@ -202,3 +203,13 @@ function kv_init_roles() {
     kv_add_custom_capabilities();
 }
 register_activation_hook(__FILE__, 'kv_init_roles');
+function kv_upgrade_role_capabilities() {
+    if (get_option('kv_roles_version') === '2') return;
+    kv_add_custom_capabilities();
+    foreach (array('administrator', 'editor', 'author') as $name) {
+        $role = get_role($name);
+        if ($role) $role->add_cap('kv_access_orders');
+    }
+    update_option('kv_roles_version', '2');
+}
+add_action('init', 'kv_upgrade_role_capabilities', 2);

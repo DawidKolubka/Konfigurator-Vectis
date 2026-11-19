@@ -9,7 +9,7 @@ if ( ! function_exists('kv_admin_menu') ) {
         add_menu_page(
             'Zamówienia',          // Tytuł strony
             'Zamówienia',          // Tytuł menu
-            'manage_options',               // Uprawnienia
+            'kv_access_orders',             // Uprawnienia
             'konfigurator-vectis',          // Unikalny slug menu
             'kv_admin_page',                // Funkcja wyświetlająca zawartość strony
             'dashicons-admin-generic',      // Ikona menu (opcjonalnie)
@@ -26,7 +26,7 @@ if ( ! function_exists('kv_admin_page') ) {
         // Sprawdź uprawnienia na podstawie ról
         $user_role = kv_get_user_configurator_role();
         
-        if (!kv_user_has_role('biuro')) {
+        if (!current_user_can('kv_access_orders')) {
             echo '<div class="notice notice-error"><p>Nie masz uprawnień do tej strony.</p></div>';
             return;
         }
@@ -39,7 +39,7 @@ if ( ! function_exists('kv_admin_page') ) {
             switch ($action) {
                 case 'delete':
                     if (isset($_GET['_wpnonce']) && wp_verify_nonce($_GET['_wpnonce'], 'delete_order_' . $order_id)) {
-                        kv_delete_order($order_id);
+                        if (!kv_delete_order($order_id)) wp_die('Brak uprawnień lub błąd usuwania.');
                         echo '<div class="notice notice-success is-dismissible"><p>Zamówienie zostało usunięte.</p></div>';
                     }
                     break;
@@ -76,25 +76,12 @@ if ( ! function_exists('kv_admin_page') ) {
             <small>(Twoja rola: ' . esc_html(kv_get_role_display_name($user_role)) . ')</small>
         </h1>';
         echo '<p>Tutaj możesz zarządzać zamówieniami z konfiguratora.</p>';
+        echo kv_accounts_panel();
         
         // Sprawdź czy funkcja do pobierania zamówień istnieje
         if ( function_exists('kv_get_orders') ) {
             // Pobierz zamówienia w zależności od roli
-            switch ($user_role) {
-                case 'administrator':
-                    $orders = kv_get_orders();
-                    break;
-                case 'handlowiec':
-                    $orders = kv_get_orders(); // Można dodać filtrowanie dla konkretnych klientów
-                    break;
-                case 'biuro':
-                    $orders = kv_get_orders_by_status(['submitted', 'processing', 'partially_completed', 'draft']);
-                    break;
-                default:
-                    $orders = array();
-                    break;
-            }
-            
+            $orders = kv_get_orders();
             if ( ! empty( $orders ) ) {
                 echo '<h2>Lista zamówień (' . count($orders) . ')</h2>';
                 echo '<table class="wp-list-table widefat fixed striped">';
@@ -127,18 +114,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     echo '<span class="' . $status_class . '">' . esc_html($status_label) . '</span>';
                     
                     // Dodaj dropdown do zmiany statusu dla uprawnnionych ról
-                    if (kv_user_has_role('biuro')) {
-                        echo '<br><select onchange="changeOrderStatus(' . $order['id'] . ', this.value)" style="margin-top: 5px; font-size: 11px;">';
-                        echo '<option value="">-- Zmień status --</option>';
-                        echo '<option value="draft"' . selected($status, 'draft', false) . '>Wersja robocza</option>';
-                        echo '<option value="new"' . selected($status, 'new', false) . '>Nowe</option>';
-                        echo '<option value="submitted"' . selected($status, 'submitted', false) . '>Wysłane</option>';
-                        echo '<option value="processing"' . selected($status, 'processing', false) . '>W realizacji</option>';
-                        echo '<option value="partially_completed"' . selected($status, 'partially_completed', false) . '>Częściowo zrealizowane</option>';
-                        echo '<option value="completed"' . selected($status, 'completed', false) . '>Zrealizowane</option>';
-                        echo '<option value="cancelled"' . selected($status, 'cancelled', false) . '>Niezrealizowane</option>';
-                        echo '</select>';
-                    }
+                    kv_order_action_form($order);
                     echo '</td>';
                     
                     // Numer zamówienia klienta
@@ -180,6 +156,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     echo '<td>';
                     echo '<div class="order-actions">';
                     
+                    if (kv_can_edit_order($order)) {
                     // Link edycji dla handlowców
                     $edit_url = home_url('/konfigurator/?edit_order=' . $order['id'] . '&step=5');
                     echo '<div class="action-button edit-config"><a href="' . esc_url($edit_url) . '" target="_blank" title="Otwórz konfigurator z tym zamówieniem" class="button button-small">🔧 Edytuj w konfiguratorze</a></div>';
@@ -187,9 +164,12 @@ if ( ! function_exists('kv_admin_page') ) {
                     // Przycisk edycji podstawowych danych
                     echo '<div class="action-button edit-data"><a href="#" onclick="openEditModal(' . $order['id'] . ', \'' . esc_js($order['order_number']) . '\', \'' . esc_js($customer_order_number) . '\', \'' . esc_js($order_notes) . '\')" title="Edytuj podstawowe dane zamówienia" class="button button-small">📝 Edytuj dane</a></div>';
                     
+                    }
+                    kv_order_documents_form($order);
                     // Przycisk dodawania komentarza
                     echo '<div class="action-button add-comment"><a href="#" onclick="openCommentModal(' . $order['id'] . ')" title="Dodaj komentarz" class="button button-small">💬 Dodaj komentarz</a></div>';
                     
+                    if (kv_can_edit_order($order)) {
                     // Przycisk duplikowania
                     $duplicate_url = add_query_arg([
                         'action' => 'duplicate',
@@ -198,6 +178,8 @@ if ( ! function_exists('kv_admin_page') ) {
                     ]);
                     echo '<div class="action-button duplicate"><a href="' . esc_url($duplicate_url) . '" onclick="return confirm(\'Czy na pewno chcesz zduplikować to zamówienie?\')" title="Duplikuj zamówienie" class="button button-small">📋 Duplikuj</a></div>';
                     
+                    }
+                    if ($user_role === 'administrator') {
                     // Przycisk usuwania
                     $delete_url = add_query_arg([
                         'action' => 'delete',
@@ -206,6 +188,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     ]);
                     echo '<div class="action-button delete"><a href="' . esc_url($delete_url) . '" onclick="return confirm(\'Czy na pewno chcesz usunąć to zamówienie? Ta akcja jest nieodwracalna.\')" title="Usuń zamówienie" class="button button-small delete-btn">🗑️ Usuń</a></div>';
                     
+                    }
                     echo '</div>';
                     echo '</td>';
                     echo '</tr>';
@@ -850,7 +833,7 @@ if ( ! function_exists('kv_generate_product_code_admin') ) {
 add_action('wp_ajax_kv_change_order_status', 'kv_change_order_status_ajax');
 function kv_change_order_status_ajax() {
     // Sprawdź uprawnienia
-    if (!kv_user_has_role('biuro')) {
+    if (!current_user_can('kv_access_orders')) {
         wp_die('Nie masz uprawnień do tej akcji');
     }
     
@@ -862,28 +845,8 @@ function kv_change_order_status_ajax() {
     $order_id = intval($_POST['order_id']);
     $new_status = sanitize_text_field($_POST['status']);
     
-    // Walidacja statusu
-    $allowed_statuses = array('draft', 'new', 'submitted', 'processing', 'partially_completed', 'completed', 'cancelled');
-    if (!in_array($new_status, $allowed_statuses)) {
-        wp_send_json_error('Nieprawidłowy status');
-    }
-    
-    // Aktualizuj status z powiadomieniem
-    if (function_exists('kv_update_order_status_with_notification')) {
-        $result = kv_update_order_status_with_notification($order_id, $new_status);
-    } else {
-        // Fallback - zwykła aktualizacja bez powiadomienia
-        global $wpdb;
-        $table_name = $wpdb->prefix . 'vectis_orders';
-        $result = $wpdb->update(
-            $table_name,
-            array('status' => $new_status),
-            array('id' => $order_id),
-            array('%s'),
-            array('%d')
-        );
-    }
-    
+    $result = kv_transition_order($order_id, $new_status);
+
     if ($result !== false) {
         wp_send_json_success(array(
             'message' => 'Status zamówienia został zaktualizowany',
@@ -940,7 +903,7 @@ function kv_admin_status_change_script() {
 add_action('wp_ajax_kv_add_order_comment', 'kv_add_order_comment_ajax');
 function kv_add_order_comment_ajax() {
     // Sprawdź uprawnienia
-    if (!kv_user_has_role('biuro')) {
+    if (!current_user_can('kv_access_orders')) {
         wp_send_json_error('Nie masz uprawnień do tej akcji');
     }
     

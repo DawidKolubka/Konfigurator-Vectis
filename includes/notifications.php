@@ -8,9 +8,9 @@ defined('ABSPATH') or die('Brak dostępu');
 /**
  * Wysyła powiadomienie email o nowym zamówieniu
  */
-function kv_send_new_order_notification($order_id, $order_data) {
+function kv_send_new_order_notification($order_id, $order_data, $created_order = null) {
     // Pobierz szczegóły zamówienia
-    $order = kv_get_order_by_id($order_id);
+    $order = $created_order ?: kv_get_order_by_id($order_id);
     if (!$order) {
         return false;
     }
@@ -22,12 +22,17 @@ function kv_send_new_order_notification($order_id, $order_data) {
     if ($order->user_id > 0) {
         $user = get_userdata($order->user_id);
         if ($user) {
-            $customer_email = $user->user_email;
+            if (in_array($new_status, array('new', 'submitted'), true)) {
+        kv_notify_admin_new_order($order, maybe_unserialize($order->order_data), $user->display_name);
+    }
+    $customer_email = $user->user_email;
             $customer_name = $user->display_name ?: $user->user_login;
         }
     }
     
-    // Wysłij powiadomienie do administratorów/biura
+    if ($order->status === 'draft') return true;
+
+    // Wysłij powiadomienie do uprawnionych opiekunów
     kv_notify_admin_new_order($order, $order_data, $customer_name);
     
     // Wysłij potwierdzenie do klienta (jeśli jest zalogowany)
@@ -43,7 +48,7 @@ function kv_send_new_order_notification($order_id, $order_data) {
  */
 function kv_notify_admin_new_order($order, $order_data, $customer_name) {
     // Pobierz adresy email administratorów i biura
-    $recipients = kv_get_admin_notification_emails();
+    $recipients = kv_workflow_notification_emails($order);
     
     if (empty($recipients)) {
         return false;
@@ -99,10 +104,14 @@ function kv_send_order_status_notification($order_id, $old_status, $new_status) 
         return false;
     }
     
+    if (in_array($new_status, array('new', 'submitted'), true)) {
+        kv_notify_admin_new_order($order, maybe_unserialize($order->order_data), $user->display_name);
+    }
     $customer_email = $user->user_email;
     $customer_name = $user->display_name ?: $user->user_login;
     
     $status_messages = array(
+        'returned' => 'Zamówienie zostało zwrócone do poprawy',
         'new' => 'Twoje zamówienie zostało otrzymane i oczekuje na przetworzenie',
         'submitted' => 'Twoje zamówienie zostało wysłane do realizacji',
         'processing' => 'Twoje zamówienie jest w realizacji',
@@ -412,8 +421,9 @@ if (!function_exists('kv_get_status_label')) {
     function kv_get_status_label($status) {
         $labels = array(
             'draft' => 'Wersja robocza',
-            'new' => 'Nowe',
-            'submitted' => 'Wysłane',
+            'new' => 'Do sprawdzenia przez handlowca',
+            'returned' => 'Zwrócone do poprawy',
+            'submitted' => 'Przekazane do biura',
             'processing' => 'W realizacji',
             'partially_completed' => 'Częściowo zrealizowane',
             'completed' => 'Zrealizowane',
@@ -422,4 +432,18 @@ if (!function_exists('kv_get_status_label')) {
         
         return isset($labels[$status]) ? $labels[$status] : ucfirst($status);
     }
+}
+function kv_workflow_notification_emails($order) {
+    $roles = !empty($order->handed_over_at) ? array('administrator', 'author') : array('administrator');
+    $emails = array();
+    foreach ($roles as $role) {
+        foreach (get_users(array('role' => $role)) as $user) {
+            if (kv_can_view_order($order, $user->ID)) $emails[] = $user->user_email;
+        }
+    }
+    $sales_id = kv_salesperson_id($order->user_id);
+    if (kv_get_user_configurator_role($order->user_id) === 'handlowiec') $sales_id = $order->user_id;
+    $sales = $sales_id ? get_userdata($sales_id) : false;
+    if ($sales && kv_can_view_order($order, $sales->ID)) $emails[] = $sales->user_email;
+    return array_unique($emails);
 }

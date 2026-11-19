@@ -20,6 +20,8 @@ if ( ! function_exists('kv_create_orders_table') ) {
             order_data text NOT NULL,
             order_notes text,
             status varchar(20) DEFAULT 'draft',
+            handed_over_at datetime NULL,
+            tracking_number varchar(190) NOT NULL DEFAULT '',
             created_at datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (id),
@@ -103,6 +105,8 @@ if ( ! function_exists('kv_update_orders_table_structure') ) {
         
         // Dodaj brakujące kolumny
         $new_columns = array(
+            'handed_over_at' => "ALTER TABLE $table_name ADD COLUMN handed_over_at datetime NULL",
+            'tracking_number' => "ALTER TABLE $table_name ADD COLUMN tracking_number varchar(190) NOT NULL DEFAULT ''",
             'user_id' => "ALTER TABLE $table_name ADD COLUMN user_id bigint(20) unsigned NOT NULL DEFAULT 0",
             'customer_order_number' => "ALTER TABLE $table_name ADD COLUMN customer_order_number varchar(100)",
             'order_notes' => "ALTER TABLE $table_name ADD COLUMN order_notes text",
@@ -147,7 +151,7 @@ if ( ! function_exists('kv_get_orders') ) {
         $table_name = $wpdb->prefix . 'vectis_orders';
 
         $results = $wpdb->get_results("SELECT * FROM $table_name ORDER BY created_at DESC", ARRAY_A);
-        return $results;
+        return array_values(array_filter($results ?: array(), 'kv_can_view_order'));
     }
 }
 
@@ -175,7 +179,7 @@ if ( ! function_exists('kv_get_orders_by_status') ) {
         );
         
         $results = $wpdb->get_results($query, ARRAY_A);
-        return $results;
+        return array_values(array_filter($results ?: array(), 'kv_can_view_order'));
     }
 }
 
@@ -187,6 +191,10 @@ if ( ! function_exists('kv_save_configurator_order') ) {
      * @return int|false ID zapisanego zamówienia lub false w przypadku błędu
      */
     function kv_save_configurator_order($order_data) {
+        if (!kv_get_user_configurator_role()) return false;
+        $owner_id = kv_order_owner_for_save($order_data);
+        if (!$owner_id) return false;
+        if (!in_array($order_data['status'] ?? 'draft', array('draft', 'new'), true)) return false;
         global $wpdb;
         
         error_log("kv_save_configurator_order: Rozpoczynam zapisywanie zamówienia");
@@ -202,11 +210,12 @@ if ( ! function_exists('kv_save_configurator_order') ) {
         error_log("kv_save_configurator_order: Wygenerowany numer zamówienia: " . $order_number);
         
         // Przygotuj dane do zapisu
+        $order_data = kv_snapshot_order_prices($order_data);
         $serialized_data = maybe_serialize($order_data);
         error_log("kv_save_configurator_order: Długość serializowanych danych: " . strlen($serialized_data));
         
         // Pobierz ID aktualnie zalogowanego użytkownika (0 jeśli niezalogowany)
-        $user_id = get_current_user_id();
+        $user_id = $owner_id;
         
         // Pobierz dodatkowe dane z order_data jeśli istnieją
         $customer_order_number = isset($order_data['customer_order_number']) ? $order_data['customer_order_number'] : '';
@@ -239,7 +248,11 @@ if ( ! function_exists('kv_save_configurator_order') ) {
         
         // Wyślij powiadomienia email
         if (function_exists('kv_send_new_order_notification')) {
-            kv_send_new_order_notification($order_id, $order_data);
+            kv_send_new_order_notification($order_id, $order_data, (object) array(
+                'id' => $order_id, 'user_id' => $user_id, 'status' => $status,
+                'order_number' => $order_number, 'customer_order_number' => $customer_order_number,
+                'order_notes' => $order_notes, 'created_at' => current_time('mysql'), 'handed_over_at' => null
+            ));
         }
         
         return $order_id;
@@ -251,6 +264,9 @@ if ( ! function_exists('kv_update_existing_order') ) {
      * Aktualizuje istniejące zamówienie w bazie danych
      */
     function kv_update_existing_order($order_id, $order_data) {
+        $existing = kv_get_order_by_id($order_id);
+        if (!kv_can_edit_order($existing)) return false;
+        if (!in_array($order_data['status'] ?? 'draft', array('draft', 'new'), true)) return false;
         global $wpdb;
         
         error_log("kv_update_existing_order: Rozpoczynam aktualizację zamówienia ID: " . $order_id);
@@ -258,6 +274,7 @@ if ( ! function_exists('kv_update_existing_order') ) {
         $table_name = $wpdb->prefix . 'vectis_orders';
         
         // Przygotuj dane do zapisu
+        $order_data = kv_snapshot_order_prices($order_data);
         $serialized_data = maybe_serialize($order_data);
         error_log("kv_update_existing_order: Długość serializowanych danych: " . strlen($serialized_data));
         
@@ -276,12 +293,12 @@ if ( ! function_exists('kv_update_existing_order') ) {
                 'status' => $status,
                 'updated_at' => current_time('mysql') // Zaktualizuj datę modyfikacji
             ),
-            array('id' => $order_id),
+            array('id' => $order_id, 'status' => $existing->status),
             array('%s', '%s', '%s', '%s', '%s'),
-            array('%d')
+            array('%d', '%s')
         );
         
-        if ($result === false) {
+        if ($result !== 1) {
             error_log('kv_update_existing_order: Błąd aktualizacji zamówienia w bazie: ' . $wpdb->last_error);
             error_log('kv_update_existing_order: Próbowałem wykonać: ' . $wpdb->last_query);
             return false;
@@ -289,6 +306,7 @@ if ( ! function_exists('kv_update_existing_order') ) {
         
         error_log("kv_update_existing_order: Zamówienie zaktualizowane pomyślnie, ID: " . $order_id . ", liczba zmienionych wierszy: " . $result);
         
+        if ($existing->status !== $status) kv_send_order_status_notification($order_id, $existing->status, $status);
         return $order_id;
     }
 }
@@ -298,6 +316,7 @@ if ( ! function_exists('kv_delete_order') ) {
      * Usuwa zamówienie z bazy danych
      */
     function kv_delete_order($order_id) {
+        if (kv_get_user_configurator_role() !== 'administrator') return false;
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_orders';
         
@@ -316,6 +335,7 @@ if ( ! function_exists('kv_duplicate_order') ) {
      * Duplikuje zamówienie
      */
     function kv_duplicate_order($order_id) {
+        if (!kv_can_edit_order(kv_get_order_by_id($order_id))) return false;
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_orders';
         
@@ -336,11 +356,13 @@ if ( ! function_exists('kv_duplicate_order') ) {
         $result = $wpdb->insert(
             $table_name,
             array(
+                'user_id' => $original_order['user_id'],
+                'status' => 'draft',
                 'order_number' => $new_order_number,
                 'order_data' => $original_order['order_data'],
                 'created_at' => current_time('mysql')
             ),
-            array('%s', '%s', '%s')
+            array('%d', '%s', '%s', '%s', '%s')
         );
         
         return $result !== false ? $wpdb->insert_id : false;
@@ -364,14 +386,8 @@ if ( ! function_exists('kv_get_order_for_edit') ) {
             return false;
         }
         
-        // Sprawdź uprawnienia - użytkownik może edytować tylko swoje zamówienia (chyba że jest adminem)
-        if (!current_user_can('manage_options') && is_user_logged_in()) {
-            $current_user_id = get_current_user_id();
-            if (isset($order['user_id']) && intval($order['user_id']) !== $current_user_id) {
-                return false; // Brak uprawnień
-            }
-        }
-        
+        if (!kv_can_edit_order($order)) return false;
+
         return array(
             'id' => $order['id'],
             'order_number' => $order['order_number'],
@@ -386,6 +402,8 @@ if ( ! function_exists('kv_update_order_details') ) {
      * Aktualizuje podstawowe dane zamówienia
      */
     function kv_update_order_details($order_id, $order_number, $customer_order_number, $order_notes) {
+        $editable = kv_get_order_by_id($order_id);
+        if (!kv_can_edit_order($editable)) return false;
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_orders';
         
@@ -409,11 +427,13 @@ if ( ! function_exists('kv_update_order_details') ) {
             $table_name,
             array(
                 'order_number' => $order_number,
+                'customer_order_number' => $customer_order_number,
+                'order_notes' => $order_notes,
                 'order_data' => maybe_serialize($order_data)
             ),
-            array('id' => $order_id),
-            array('%s', '%s'),
-            array('%d')
+            array('id' => $order_id, 'status' => $editable->status),
+            array('%s', '%s', '%s', '%s'),
+            array('%d', '%s')
         );
     }
 }
@@ -423,37 +443,7 @@ if ( ! function_exists('kv_update_order_status_with_notification') ) {
      * Aktualizuje status zamówienia i wysyła powiadomienie
      */
     function kv_update_order_status_with_notification($order_id, $new_status) {
-        global $wpdb;
-        $table_name = $wpdb->prefix . 'vectis_orders';
-        
-        // Pobierz obecny status
-        $current_order = $wpdb->get_row(
-            $wpdb->prepare("SELECT status FROM $table_name WHERE id = %d", $order_id)
-        );
-        
-        if (!$current_order) {
-            return false;
-        }
-        
-        $old_status = $current_order->status;
-        
-        // Aktualizuj status
-        $result = $wpdb->update(
-            $table_name,
-            array('status' => $new_status),
-            array('id' => $order_id),
-            array('%s'),
-            array('%d')
-        );
-        
-        if ($result !== false && $old_status !== $new_status) {
-            // Wyślij powiadomienie o zmianie statusu
-            if (function_exists('kv_send_order_status_notification')) {
-                kv_send_order_status_notification($order_id, $old_status, $new_status);
-            }
-        }
-        
-        return $result;
+        return kv_transition_order($order_id, $new_status);
     }
 }
 
@@ -469,6 +459,8 @@ if ( ! function_exists('kv_add_order_comment') ) {
      * @return int|false ID komentarza lub false w przypadku błędu
      */
     function kv_add_order_comment($order_id, $comment_text, $user_id = null) {
+        if (!kv_can_view_order(kv_get_order_by_id($order_id))) return false;
+        if ($user_id !== null && (int) $user_id !== get_current_user_id()) return false;
         global $wpdb;
         
         if (empty($comment_text)) {
@@ -476,7 +468,7 @@ if ( ! function_exists('kv_add_order_comment') ) {
         }
         
         if ($user_id === null) {
-            $user_id = get_current_user_id();
+            $user_id = $owner_id;
         }
         
         $table_name = $wpdb->prefix . 'vectis_order_comments';
@@ -509,6 +501,7 @@ if ( ! function_exists('kv_get_order_comments') ) {
      * @return array Lista komentarzy
      */
     function kv_get_order_comments($order_id) {
+        if (!kv_can_view_order(kv_get_order_by_id($order_id))) return array();
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_order_comments';
         
@@ -536,6 +529,7 @@ if ( ! function_exists('kv_get_order_comments_count') ) {
      * @return int Liczba komentarzy
      */
     function kv_get_order_comments_count($order_id) {
+        if (!kv_can_view_order(kv_get_order_by_id($order_id))) return 0;
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_order_comments';
         
@@ -558,6 +552,7 @@ if ( ! function_exists('kv_delete_order_comment') ) {
      * @return bool
      */
     function kv_delete_order_comment($comment_id) {
+        if (kv_get_user_configurator_role() !== 'administrator') return false;
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_order_comments';
         

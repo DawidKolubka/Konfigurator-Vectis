@@ -1,0 +1,63 @@
+Konfigurator Vectis 0.12 — role i obieg zamówień
+
+Zachowano wcześniejsze poprawki panelu konta i doboru technologii.
+Aktualizacja repozytorium nie podmienia automatycznie plików na serwerze WordPress.
+
+ROLE
+Subskrybent = klient, Redaktor = handlowiec, Autor = biuro, Administrator = administrator.
+Loginy/e-maile nie przyznają uprawnień. Decyduje rola WordPress.
+Klient widzi własne zamówienia. Handlowiec widzi własne i przypisanych klientów.
+Biuro widzi wszystkich klientów, lecz zamówienia dopiero po przekazaniu.
+Administrator ma pełny wgląd i zarządza cennikiem/kreatorem.
+Edycja pozycji jest dostępna tylko przed zleceniem lub po zwrocie do poprawy.
+Dotyczy to także administratora: najpierw zwrot, potem edycja.
+
+PROCES
+Wersja robocza (draft) -> Do sprawdzenia (new).
+Handlowiec: new -> Zwrócone do poprawy (returned) albo Przekazane do biura (submitted).
+Klient/handlowiec poprawia returned i ponownie zleca (new).
+Przekazanie zapisuje handed_over_at. Sam status submitted nie otwiera dostępu biuru.
+Biuro: submitted -> processing -> partially_completed/completed; możliwe anulowanie.
+Przekazane zamówienia pozostają widoczne po zakończeniu lub anulowaniu.
+Handlowiec nie zmienia statusów realizacji ani pozycji po przekazaniu.
+Uwagi dodawane w panelu administracyjnym są widoczne klientowi w szczegółach.
+
+KONTA
+Panel "Klienci i konta konfiguratora" znajduje się w Moich zamówieniach i w menu Zamówienia.
+Handlowiec zakłada klienta automatycznie przypisanego do siebie.
+Biuro i administrator wskazują opiekuna podczas tworzenia klienta.
+Tylko administrator tworzy handlowców i zmienia przypisania istniejących klientów.
+Hasło początkowe ustawia operator formularza; nowe konto nie otrzymuje automatycznego maila.
+Biuro może przygotować zamówienie wskazanego klienta, ale nie widzi go na liście przed przekazaniem.
+Nie ma podszywania się pod klienta ani udostępniania jego hasła.
+
+DOKUMENTY
+Biuro/administrator dodaje fakturę PDF do 2 MB i numer listu po przekazaniu.
+Faktury przechowywane są w bazie (opcje bez autoload), pobierane przez autoryzowany endpoint.
+Nie powstaje publiczny adres pliku w uploads. Nowa faktura zastępuje poprzednią.
+Tabela HTML do pobrania zawiera dane wystawcy, pozycje, ceny, rabat na całość i sumę.
+HTML można otworzyć i wydrukować/zapisać jako PDF w przeglądarce.
+Rabat w eksporcie nie zmienia zamówienia ani cennika.
+Nowe zapisy przechowują ceny pozycji wyliczone po stronie serwera.
+Starsze zamówienia bez cen używają aktualnego cennika, z wyraźną adnotacją na dokumencie.
+Brak ceny blokuje eksport zamiast wstawiać wymyśloną kwotę.
+
+WDROŻENIE
+1. Wykonaj kopię wtyczki i bazy, następnie podmień cały folder wtyczki paczką ZIP.
+   Zachowaj dotychczasową nazwę katalogu wtyczki, jeżeli różni się od Konfigurator-Vectis.
+2. Otwórz stronę jako administrator. Aktualizacja dodaje kolumny i uprawnienia automatycznie.
+3. W panelu klientów przypisz istniejące konta do właściwych handlowców.
+   Nie ma automatycznego przypisania kont z podanych adresów e-mail.
+4. Stare zamówienia bez handed_over_at pozostają niewidoczne dla biura.
+   Status new/submitted: sprawdź i użyj "przekaż do biura".
+   Dawne processing/partially_completed/completed/cancelled: administrator może użyć
+   "Potwierdź wcześniejsze przekazanie do biura", jeżeli rzeczywiście nastąpiło.
+5. Sprawdź pełny obieg na czterech kontach testowych oraz upload/pobranie faktury na hostingu.
+   Powiadomienia wysyła kod WordPress zgodnie z etapem; podczas lokalnych testów poczta była atrapą.
+
+TESTY LOKALNE
+php tests/workflow.php — role, własność, blokady zapisu, przejścia, konta, dokumenty, ceny.
+php tests/render.php — powyższe oraz generowanie paneli czterech ról, 452 asercje.
+php tests/lint.php — parsowanie wszystkich plików PHP.
+Testy korzystają z atrap WordPress/bazy. Nie zastępują próby na działającym WordPressie,
+rzeczywistego uploadu, dostarczenia poczty ani weryfikacji migracji MySQL na hostingu.

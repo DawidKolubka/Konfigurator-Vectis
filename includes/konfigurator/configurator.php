@@ -47,7 +47,7 @@ function kv_handle_global_actions() {
                 
                 // Sprawdź czy jest bieżąca konfiguracja
                 $current_config = $order_data;
-                unset($current_config['items']); // Usuń items z bieżącej konfiguracji
+                unset($current_config['items'], $current_config['client_user_id'], $current_config['editing_order_id'], $current_config['editing_order_number']); // Usuń items z bieżącej konfiguracji
                 
                 $has_current_config = false;
                 foreach (['seria', 'ksztalt', 'uklad'] as $key) {
@@ -99,6 +99,7 @@ function kv_handle_global_actions() {
                     if ($order_id) {
                         // Wyczyść sesję po zapisaniu
                         unset($_SESSION['kv_configurator']);
+            delete_user_meta(get_current_user_id(), 'kv_saved_configurator');
                         error_log("Zamówienie zaktualizowane pomyślnie, ID: " . $editing_order_id . ", przekierowywanie z komunikatem sukcesu");
                         
                         // Przekieruj z komunikatem o sukcesie aktualizacji
@@ -125,6 +126,7 @@ function kv_handle_global_actions() {
                     if ($order_id) {
                         // Wyczyść sesję po zapisaniu
                         unset($_SESSION['kv_configurator']);
+            delete_user_meta(get_current_user_id(), 'kv_saved_configurator');
                         error_log("Zamówienie zapisane pomyślnie, ID: " . $order_id . ", przekierowywanie z komunikatem sukcesu");
                         
                         // Przekieruj z komunikatem o sukcesie
@@ -173,7 +175,7 @@ function kv_load_config_state() {
     }
     $user_id = get_current_user_id();
     $saved   = get_user_meta($user_id, 'kv_saved_configurator', true);
-    if (!empty($saved) && is_array($saved)) {
+    if (!isset($_SESSION['kv_configurator']) && !empty($saved) && is_array($saved)) {
         $_SESSION['kv_configurator'] = $saved;
     }
 }
@@ -182,6 +184,7 @@ function kv_load_config_state() {
  * 4. Shortcode [konfigurator-vectis] – obsługuje wszystkie kroki w jednym formularzu
  */
 function kv_configurator_shortcode() {
+    if (!is_user_logged_in() || !kv_get_user_configurator_role()) return '<p>Zaloguj się na konto konfiguratora, aby złożyć zamówienie.</p>';
     ob_start();
 
     // Obsługa parametru new_order - wyczyść sesję konfiguratora dla nowego zamówienia
@@ -197,11 +200,12 @@ function kv_configurator_shortcode() {
     }
 
     // NOWA FUNKCJONALNOŚĆ: Ładowanie zamówienia do edycji
-    if (isset($_GET['edit_order']) && !empty($_GET['edit_order'])) {
+    if (isset($_GET['edit_order']) && !empty($_GET['edit_order']) && $_SERVER['REQUEST_METHOD'] !== 'POST') {
         $order_id = intval($_GET['edit_order']);
         $order_data = kv_get_order_for_edit($order_id);
         
         if ($order_data) {
+            if ((int) ($_SESSION['kv_configurator']['editing_order_id'] ?? 0) !== $order_id) {
             // Załaduj dane zamówienia do sesji konfiguratora
             $loaded_order_data = $order_data['order_data'];
             
@@ -215,11 +219,19 @@ function kv_configurator_shortcode() {
             );
             
             error_log("Załadowano zamówienie do edycji - ID: " . $order_id . ", Numer: " . $order_data['order_number'] . ", Pozycji: " . count($_SESSION['kv_configurator']['items']));
+            }
         } else {
-            echo '<div class="notice notice-error"><p>Nie znaleziono zamówienia o podanym ID lub nie masz uprawnień do jego edycji.</p></div>';
+            unset($_SESSION['kv_configurator']);
+            delete_user_meta(get_current_user_id(), 'kv_saved_configurator');
+            echo '<div class="notice notice-error"><p>Nie znaleziono zamówienia lub nie możesz go teraz edytować.</p></div>';
+            return ob_get_clean();
         }
     }
 
+    if (kv_get_user_configurator_role() === 'biuro' && empty($_SESSION['kv_configurator']['client_user_id'])) {
+        echo '<p>Rozpocznij zamówienie z panelu klientów, wskazując klienta.</p>';
+        return ob_get_clean();
+    }
     // Ustal aktualny krok (domyślnie 1)
     $step = 1;
     $has_step_param = false;
@@ -607,6 +619,7 @@ function kv_reset_config_state() {
     
     // Usuń dane z sesji
     unset($_SESSION['kv_configurator']);
+                        delete_user_meta(get_current_user_id(), 'kv_saved_configurator');
     
     // Usuń również zapisane dane z usermeta dla zalogowanych użytkowników
     if (is_user_logged_in()) {

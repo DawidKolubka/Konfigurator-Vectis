@@ -19,88 +19,22 @@ function kv_moje_zamowienia_shortcode($atts) {
 
     $user_id = get_current_user_id();
     $user_role = kv_get_user_configurator_role($user_id);
-    if (empty($user_role)) {
-        error_log('KV: Nie wykryto roli użytkownika o ID ' . $user_id);
-        $user_role = 'klient';
-    }
-    
+    if (!$user_role) return '<p>Twoje konto nie ma dostępu do konfiguratora.</p>';
     $notice = '';
-    // Obsługa akcji
-    if (isset($_POST['kv_action'], $_POST['kv_frontend_nonce'], $_POST['order_id']) && is_scalar($_POST['kv_frontend_nonce']) && is_scalar($_POST['order_id']) && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['kv_frontend_nonce'])), 'kv_frontend_action')) {
-        $order_id = intval($_POST['order_id']);
-        
-        // Sprawdź uprawnienia w zależności od roli
-        $order = kv_get_order_by_id($order_id);
-        if (!$order) {
-            return '<div class="kv-notice kv-notice-error"><p>Zamówienie nie istnieje.</p></div>';
-        }
-        
-        // Sprawdź uprawnienia w zależności od roli
-        $has_permission = false;
-        switch ($user_role) {
-            case 'administrator':
-                $has_permission = true; // Administrator ma dostęp do wszystkiego
-                break;
-            case 'handlowiec':
-                $has_permission = kv_user_can('kv_manage_client_orders'); // Handlowiec może zarządzać zamówieniami klientów
-                break;
-            case 'biuro':
-                $has_permission = kv_user_can('kv_process_orders'); // Biuro może przetwarzać zamówienia
-                break;
-            case 'klient':
-            default:
-                $has_permission = ($order->user_id == $user_id); // Klient tylko swoje zamówienia
-                break;
-        }
-        
-        if (!$has_permission) {
-            return '<div class="kv-notice kv-notice-error"><p>Nie masz uprawnień do tej akcji.</p></div>';
-        }
-        
-        switch ($_POST['kv_action']) {
-            case 'cancel_order':
-                if (in_array($order->status, array('draft', 'submitted'), true) && kv_cancel_order($order_id)) {
-                    $notice = '<div class="kv-notice kv-notice-success"><p>Zamówienie zostało anulowane.</p></div>';
-                } else {
-                    $notice = '<div class="kv-notice kv-notice-error"><p>Błąd podczas anulowania zamówienia.</p></div>';
-                }
-                break;
-                
-
-        }
-    }
-    
     ob_start();
     ?>
     
     <div class="kv-frontend-orders">
-        <?php echo $notice; ?>
+        <?php echo $notice; echo kv_accounts_panel(); ?>
         <h2>Moje zamówienia 
             <small>(<?php echo esc_html(kv_get_role_display_name($user_role)); ?>)</small>
         </h2>
         
         <?php
         // Pobierz zamówienia w zależności od roli użytkownika
-        switch ($user_role) {
-            case 'administrator':
-                // Administrator widzi wszystkie zamówienia
-                $orders = kv_get_orders();
-                break;
-            case 'handlowiec':
-                // Handlowiec widzi zamówienia swoich klientów (można rozszerzyć o przypisanie klientów)
-                $orders = kv_get_orders(); // Na razie wszystkie, można dodać filtrowanie
-                break;
-            case 'biuro':
-                // Biuro widzi zamówienia do przetworzenia (submitted, processing)
-                $orders = kv_get_orders_by_status(['submitted', 'processing']);
-                break;
-            case 'klient':
-            default:
-                // Klient widzi tylko swoje zamówienia
-                $orders = kv_get_user_orders($user_id);
-                break;
-        }
-        
+        $orders = kv_get_orders();
+
+        if ($user_role === 'biuro') echo '<p>Widoczne są wyłącznie zamówienia przekazane przez handlowca. Nowe zamówienie dla klienta możesz przygotować w panelu klientów.</p>';
         if (empty($orders)) {
             if ($user_role === 'klient') {
                 echo '<p>Nie masz jeszcze żadnych zamówień. <a href="' . site_url('/konfigurator/') . '">Rozpocznij konfigurację</a></p>';
@@ -139,18 +73,11 @@ function kv_moje_zamowienia_shortcode($atts) {
                                 </td>
                                 <td>
                                     <div class="kv-actions">
-                                        <?php if ($order->status === 'draft'): ?>
+                                        <?php if (kv_can_edit_order($order)): ?>
                                             <a class="kv-btn kv-btn-primary" href="<?php echo esc_url(add_query_arg(array('edit_order' => (int) $order->id, 'step' => 5, 'return_url' => get_permalink()), site_url('/konfigurator/'))); ?>">Edytuj</a>
                                         <?php endif; ?>
                                         
-                                        <?php if (in_array($order->status, ['draft', 'submitted'])): ?>
-                                            <form method="post" style="display: inline;" onsubmit="return confirm('Czy na pewno chcesz anulować to zamówienie?')">
-                                                <?php wp_nonce_field('kv_frontend_action', 'kv_frontend_nonce'); ?>
-                                                <input type="hidden" name="kv_action" value="cancel_order">
-                                                <input type="hidden" name="order_id" value="<?php echo $order->id; ?>">
-                                                <button type="submit" class="kv-btn kv-btn-danger">Anuluj</button>
-                                            </form>
-                                        <?php endif; ?>
+                                        <?php kv_order_action_form($order); kv_order_documents_form($order); ?>
                                     </div>
                                 </td>
                             </tr>
@@ -166,11 +93,11 @@ function kv_moje_zamowienia_shortcode($atts) {
                 </table>
             </div>
             
-            <div class="kv-new-order-section">
+            <?php if ($user_role !== 'biuro'): ?><div class="kv-new-order-section">
                 <a href="<?php echo site_url('/konfigurator/?new_order=1'); ?>" class="kv-btn kv-btn-primary kv-btn-large">
                     Utwórz nowe zamówienie
                 </a>
-            </div>
+            </div><?php endif; ?>
             <?php
         }
         ?>
@@ -393,7 +320,7 @@ function kv_get_user_orders($user_id) {
         $user_id
     ));
     
-    return $orders ? $orders : array();
+    return array_values(array_filter($orders ?: array(), 'kv_can_view_order'));
 }
 
 /**
@@ -403,28 +330,18 @@ function kv_get_order_by_id($order_id) {
     global $wpdb;
     $table_name = $wpdb->prefix . 'vectis_orders';
     
-    return $wpdb->get_row($wpdb->prepare(
+     $order = $wpdb->get_row($wpdb->prepare(
         "SELECT * FROM $table_name WHERE id = %d",
         $order_id
     ));
+    return kv_can_view_order($order) ? $order : null;
 }
 
 /**
  * Anuluje zamówienie
  */
 function kv_cancel_order($order_id) {
-    global $wpdb;
-    $table_name = $wpdb->prefix . 'vectis_orders';
-    
-    $result = $wpdb->update(
-        $table_name,
-        array('status' => 'cancelled'),
-        array('id' => $order_id),
-        array('%s'),
-        array('%d')
-    );
-    
-    return $result !== false;
+    return kv_transition_order($order_id, 'cancelled') !== false;
 }
 
 /**
@@ -467,6 +384,14 @@ function kv_display_order_details_frontend($order) {
         echo '</div>';
     }
     
+    $comments = kv_get_order_comments($order->id);
+    if ($comments) {
+        echo '<h4>Uwagi do zamówienia</h4><ul>';
+        foreach ($comments as $comment) {
+            echo '<li><strong>' . esc_html($comment['display_name']) . '</strong>: ' . nl2br(esc_html($comment['comment_text'])) . '</li>';
+        }
+        echo '</ul>';
+    }
     // Jeśli brak danych zamówienia, pokaż komunikat i zakończ
     if (empty($order_data) || !isset($order_data['items'])) {
         if (empty($order->customer_order_number) && empty($order->order_notes)) {

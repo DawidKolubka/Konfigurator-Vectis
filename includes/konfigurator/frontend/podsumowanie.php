@@ -40,7 +40,7 @@ if (isset($_GET['order_saved']) && $_GET['order_saved'] == 1) {
     
     // Sprawdź czy użytkownik jest zalogowany i dodaj informację o powiadomieniach
     if (is_user_logged_in()) {
-        echo '<p style="margin: 10px 0 0 0;"><small>📧 Potwierdzenie zamówienia zostało wysłane na Twój adres email.</small></p>';
+        echo '<p style="margin: 10px 0 0 0;"><small>Szczegóły i status zamówienia znajdziesz w panelu swojego konta.</small></p>';
     }
     echo '</div>';
     
@@ -58,7 +58,7 @@ if (isset($_GET['order_updated']) && $_GET['order_updated'] == 1) {
     echo '<p style="margin: 0 0 15px 0;">Zmiany w zamówieniu zostały pomyślnie zapisane w systemie.</p>';
     
     // Przycisk powrotu do panelu administracyjnego
-    $admin_panel_url = admin_url('admin.php?page=konfigurator-vectis');
+    $admin_panel_url = current_user_can('kv_access_orders') ? admin_url('admin.php?page=konfigurator-vectis') : home_url('/moje-konto/');
     echo '<a href="' . esc_url($admin_panel_url) . '" class="button button-primary" style="background: #0073aa; border-color: #0073aa; color: #fff; text-decoration: none; padding: 8px 16px; border-radius: 3px; display: inline-block;">';
     echo '← Powrót do panelu zamówień';
     echo '</a>';
@@ -110,6 +110,7 @@ if (isset($_POST['add_item'])) {
     }
     
     // Reszta kodu bez zmian
+    $order_context = array_intersect_key($_SESSION['kv_configurator'], array_flip(array('client_user_id', 'editing_order_id', 'editing_order_number')));
     $current_config = $_SESSION['kv_configurator'];
     $items = $current_config['items'] ?? [];
     
@@ -128,7 +129,7 @@ if (isset($_POST['add_item'])) {
     }
     
     // Usuń informacje meta z konfiguracji do zapisania
-    unset($current_config['items']);
+    unset($current_config['items'], $current_config['client_user_id']);
     unset($current_config['customer_order_number']); 
     unset($current_config['order_notes']);
     unset($current_config['editing_order_id']);
@@ -151,6 +152,7 @@ if (isset($_POST['add_item'])) {
         'quantity' => 1  // Domyślna ilość dla nowej pozycji
     ];
     
+    $_SESSION['kv_configurator'] = array_merge($_SESSION['kv_configurator'], $order_context);
     // Przekierowanie na stronę konfiguratora do kroku 1
     wp_redirect(add_query_arg('step', 1, home_url('/konfigurator/')));
     exit;
@@ -205,6 +207,7 @@ if (isset($_POST['edit_item']) && isset($_POST['kv_configurator_nonce']) && wp_v
 
 // Obsługa przycisku "Wyczyść bieżącą konfigurację"
 if (isset($_POST['clear_current_config']) && isset($_POST['kv_configurator_nonce']) && wp_verify_nonce($_POST['kv_configurator_nonce'], 'kv_configurator_submit')) {
+    $order_context = array_intersect_key($_SESSION['kv_configurator'], array_flip(array('client_user_id', 'editing_order_id', 'editing_order_number')));
     // Zachowaj tylko pozycje zapisane wcześniej, numer zamówienia klienta i uwagi
     $items = isset($_SESSION['kv_configurator']['items']) ? $_SESSION['kv_configurator']['items'] : [];
     $customer_order_number = isset($_SESSION['kv_configurator']['customer_order_number']) ? $_SESSION['kv_configurator']['customer_order_number'] : '';
@@ -217,6 +220,7 @@ if (isset($_POST['clear_current_config']) && isset($_POST['kv_configurator_nonce
         'order_notes' => $order_notes
     ];
     
+    $_SESSION['kv_configurator'] = array_merge($_SESSION['kv_configurator'], $order_context);
     // Jeśli nie ma zapisanych pozycji, przekieruj do kroku 1, w przeciwnym razie zostań na podsumowaniu
     if (empty($items)) {
         wp_redirect(add_query_arg('step', 1, home_url('/konfigurator/')));
