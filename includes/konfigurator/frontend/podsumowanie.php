@@ -1,6 +1,33 @@
 <?php
 // podsumowanie.php
 
+// Dobierz wyłącznie wariant kolorystyczny zapisanej technologii.
+if (!function_exists('kv_resolve_summary_technology')) {
+    function kv_resolve_summary_technology($options, $technology_id, $mechanism_id, $color_id) {
+        $selected = $options[$technology_id] ?? null;
+        if (!is_array($selected) || !isset($selected['group']) || (string) $selected['group'] !== (string) $mechanism_id) {
+            return array();
+        }
+        if ($color_id === '' || $color_id === null ||
+            (isset($selected['color']) && (string) $selected['color'] === (string) $color_id)) {
+            return $selected;
+        }
+        // Zmiana koloru nie może zmienić rodzaju technologii.
+        if (!empty($selected['technology'])) {
+            foreach ($options as $candidate) {
+                if (isset($candidate['group'], $candidate['technology'], $candidate['color']) &&
+                    (string) $candidate['group'] === (string) $mechanism_id &&
+                    $candidate['technology'] === $selected['technology'] &&
+                    (string) $candidate['color'] === (string) $color_id) {
+                    return $candidate;
+                }
+            }
+        }
+        return $selected;
+    }
+}
+
+
 if (session_status() == PHP_SESSION_NONE) {
     session_start();
 }
@@ -407,6 +434,7 @@ for ($i = 0; $i < $ileSlotow; $i++) {
     $mech_img = ''; // Domyślnie pusty obrazek
     $tech_name = '';
     $tech_price = 0;
+    $tech_data = array();
     $colorVal = isset($cfg['kolor_mechanizmu_'.$i]) ? maybe_stripslashes($cfg['kolor_mechanizmu_'.$i]) : '';
     $techID = isset($cfg['technologia_'.$i]) ? maybe_stripslashes($cfg['technologia_'.$i]) : '';
 
@@ -425,67 +453,11 @@ for ($i = 0; $i < $ileSlotow; $i++) {
         // Debug: Sprawdź pobrany obrazek
         error_log("PODSUMOWANIE: Slot {$i} - Obrazek mechanizmu ({$mechID}): " . $mech_img);
 
-        // Technologia i cena
-        if (!empty($techID) && isset($technologia_options[$techID])) {
-            $tech_data = $technologia_options[$techID];
-            
-            // Sprawdź, czy technologia jest powiązana z tym mechanizmem
-            if (($tech_data['group'] ?? -1) == $mechID) {
-                $tech_name = $tech_data['technology'] ?? '';
-                $found_exact_color_match = false;
-                
-                // Zapisz pierwotną technologię przed szukaniem alternatyw
-                $original_tech_data = $tech_data;
-                $original_tech_name = $tech_name;
-                
-                // Sprawdź zgodność koloru i szukaj najlepszego dopasowania
-                if (!empty($colorVal)) {
-                    error_log("PODSUMOWANIE: Slot {$i} - Szukam technologii dla mechanizmu {$mechID} i koloru {$colorVal}");
-                    
-                    // Przeszukaj technologie w poszukiwaniu idealnego dopasowania (mechanizm + kolor)
-                    foreach ($technologia_options as $tech_id => $tech) {
-                        if (isset($tech['group']) && $tech['group'] == $mechID &&
-                            isset($tech['color']) && $tech['color'] == $colorVal) {
-                            
-                            // Znaleziono DOKŁADNE dopasowanie - użyj tej technologii do ceny
-                            $tech_data = $tech;
-                            $tech_name = $tech['technology'] ?? '';
-                            $found_exact_color_match = true;
-                            error_log("PODSUMOWANIE: Slot {$i} - Znaleziono DOKŁADNE dopasowanie koloru w technologii {$tech_id}");
-                            break;
-                        }
-                    }
-                    
-                    if (!$found_exact_color_match && isset($tech_data['color']) && $tech_data['color'] == $colorVal) {
-                        // Jeśli nie znaleźliśmy innej technologii, ale wybrana technologia ma pasujący kolor
-                        $found_exact_color_match = true;
-                        error_log("PODSUMOWANIE: Slot {$i} - Wybrana technologia {$techID} ma pasujący kolor {$colorVal}");
-                    }
-                    
-                    if (!$found_exact_color_match) {
-                        error_log("PODSUMOWANIE: Slot {$i} - Brak technologii z dokładnym dopasowaniem koloru {$colorVal}, używam technologii {$techID}");
-                        // Wróć do pierwotnie wybranej technologii
-                        $tech_data = $original_tech_data;
-                        $tech_name = $original_tech_name;
-                    }
-                } else {
-                    // Brak określonego koloru, używamy wybranej technologii
-                    $found_exact_color_match = true;
-                    error_log("PODSUMOWANIE: Slot {$i} - Brak określonego koloru, używam technologii {$techID}");
-                }
-                
-                // Upewnij się, że cena jest liczbą - poprawnie pobieraj cenę dla dopasowanej technologii i koloru
-                $tech_price = isset($tech_data['price']) ? floatval(str_replace(',', '.', $tech_data['price'])) : 0;
-                error_log("PODSUMOWANIE: Slot {$i} - Ustawiono cenę {$tech_price} dla " . 
-                         ($found_exact_color_match ? "dokładnie dopasowanej" : "najbliżej dopasowanej") . 
-                         " technologii " . ($found_exact_color_match ? "{$techID}" : "") .
-                         (!empty($colorVal) ? " i koloru {$colorVal}" : " (brak koloru)"));
-            } else {
-                error_log("PODSUMOWANIE: Slot {$i} - Niezgodność technologii ({$techID}) z mechanizmem ({$mechID})");
-            }
-        } else {
-            error_log("PODSUMOWANIE: Slot {$i} - Nie znaleziono technologii o ID: " . $techID);
-        }
+        // Nazwa, cena i kod pochodzą z tego samego wariantu technologii.
+        $tech_data = kv_resolve_summary_technology($technologia_options, $techID, $mechID, $colorVal);
+        $tech_name = $tech_data['technology'] ?? '';
+        $tech_price = isset($tech_data['price']) ? floatval(str_replace(',', '.', $tech_data['price'])) : 0;
+
     } else {
          error_log("PODSUMOWANIE: Slot {$i} - Nie znaleziono mechanizmu o ID: " . $mechID);
     }
@@ -501,7 +473,8 @@ for ($i = 0; $i < $ileSlotow; $i++) {
         'mechanizm_id'   => $mechID, // Dodaj ID dla łatwiejszego dostępu później
         'mechanizm_name' => $mech_name,
         'mechanizm_img'  => $mech_img, // Użyj poprawionej zmiennej $mech_img
-        'technologia_id' => $techID,   // Dodajemy ID technologii
+        'technologia_code' => $tech_data['code'] ?? '',
+            'technologia_id' => $techID,   // Dodajemy ID technologii
         'technologia'    => $tech_name,
         'kolor_mech_id'  => $colorVal, // Dodajemy ID koloru mechanizmu
         'kolor_mech'     => $colorName,
@@ -826,77 +799,11 @@ function render_item_row($row_number, $item_data, $uklad_options, $kolor_ramki_o
         $techID = isset($item_data['technologia_'.$i]) ? $item_data['technologia_'.$i] : '';
         $colorVal = isset($item_data['kolor_mechanizmu_'.$i]) ? $item_data['kolor_mechanizmu_'.$i] : '';
         
-        // Dane technologii
-        $tech_name = '';
-        $tech_price = 0;
-        if ($techID !== '' && isset($technologia_options[$techID])) {
-            $tech_data = $technologia_options[$techID];
-            
-            // Sprawdź, czy technologia jest powiązana z tym mechanizmem
-            if (isset($tech_data['group']) && $tech_data['group'] == $mechID) {
-                $tech_name = $tech_data['technology'] ?? '';
-                $found_matching_tech = false;
-                
-                // Sprawdź zgodność koloru tylko jeśli oba kolory są określone
-                $color_matched = true; // Domyślnie zakładamy zgodność koloru (lub jego brak)
-                
-                // Najpierw szukamy dokładnego dopasowania dla mechanizmu i koloru
-                $found_exact_match = false;
-                
-                // Sprawdź, czy wybrany kolor został określony
-                if (!empty($colorVal)) {
-                    // Zapisz pierwotną technologię przed szukaniem alternatyw
-                    $original_tech_data = $tech_data;
-                    $original_tech_name = $tech_name;
-                    
-                    error_log("Slot {$i} - Szukam technologii dla mechanizmu {$mechID} i koloru {$colorVal}");
-                    
-                    // Przeszukaj technologie - priorytet dla technologii z pasującym kolorem
-                    foreach ($technologia_options as $tech_id => $tech) {
-                        if (isset($tech['group']) && $tech['group'] == $mechID &&
-                            isset($tech['color']) && $tech['color'] == $colorVal) {
-                            
-                            // Znaleziono DOKŁADNE dopasowanie - użyj tej technologii zamiast pierwotnie wybranej
-                            $tech_data = $tech;
-                            $tech_name = $tech['technology'] ?? '';
-                            $found_exact_match = true;
-                            
-                            error_log("Slot {$i} - DOKŁADNE dopasowanie koloru w technologii {$tech_id} - będzie użyta do ceny");
-                            break;
-                        }
-                    }
-                    
-                    if (!$found_exact_match && isset($tech_data['color']) && $tech_data['color'] == $colorVal) {
-                        // Jeśli nie znaleźliśmy innej technologii, ale wybrana technologia ma pasujący kolor
-                        $found_exact_match = true;
-                        error_log("Slot {$i} - Wybrana technologia {$techID} ma pasujący kolor {$colorVal}");
-                    }
-                    
-                    if (!$found_exact_match) {
-                        // Jeśli nie znaleziono dokładnego dopasowania, sprawdź czy pierwotna technologia ma kolor
-                        error_log("Slot {$i} - Brak dokładnego dopasowania koloru dla mechanizmu {$mechID} i koloru {$colorVal}");
-                        
-                        // Wróć do pierwotnie wybranej technologii jeśli nie znaleziono lepszego dopasowania
-                        $tech_data = $original_tech_data;
-                        $tech_name = $original_tech_name;
-                    }
-                } else {
-                    // Brak określonego koloru, używamy wybranej technologii
-                    $found_exact_match = true;
-                    error_log("Slot {$i} - Brak określonego koloru, używam technologii {$techID}");
-                }
-                
-                // Upewnij się, że cena jest liczbą
-                $tech_price = isset($tech_data['price']) ? floatval(str_replace(',', '.', $tech_data['price'])) : 0;
-                error_log("Slot {$i} - Ustawiono cenę {$tech_price} dla " . 
-                         ($found_exact_match ? "dokładnie dopasowanej" : "najbliżej dopasowanej") . 
-                         " technologii i koloru " . 
-                         (!empty($colorVal) ? "{$colorVal}" : "brak koloru"));
-            } else {
-                error_log("Slot {$i} - Niezgodność technologii ({$techID}) z mechanizmem ({$mechID})");
-            }
-        }
-        
+        // Zachowaj typ technologii zapisany w pozycji zamówienia.
+        $tech_data = kv_resolve_summary_technology($technologia_options, $techID, $mechID, $colorVal);
+        $tech_name = $tech_data['technology'] ?? '';
+        $tech_price = isset($tech_data['price']) ? floatval(str_replace(',', '.', $tech_data['price'])) : 0;
+
         // Nazwa koloru (może być potrzebna dla wyświetlenia)
         $colorName = '';
         if ($colorVal !== '' && isset($kolor_mechanizmu_options[$colorVal]['name'])) {
@@ -907,6 +814,7 @@ function render_item_row($row_number, $item_data, $uklad_options, $kolor_ramki_o
             'mechanizm_id' => $mechID,
             'mechanizm_name' => $mech_name,
             'mechanizm_img' => $mech_img, // Dodaj obraz mechanizmu
+            'technologia_code' => $tech_data['code'] ?? '',
             'technologia_id' => $techID,
             'technologia' => $tech_name,
             'kolor_mech_id' => $colorVal, // Dodajemy ID koloru mechanizmu
@@ -1166,44 +1074,8 @@ function render_item_row($row_number, $item_data, $uklad_options, $kolor_ramki_o
                     
                     <!-- Kod mechanizmu (jeśli jest dostępny) -->
                     <?php
-                    // Pobierz dane mechanizmu, technologii i koloru
-                    $mechID = $slot['mechanizm_id'];
-                    $techID = $slot['technologia_id'];
-                    $colorID = isset($slot['kolor_mech_id']) ? $slot['kolor_mech_id'] : '';
-                    $tech_name = isset($slot['technologia']) ? $slot['technologia'] : '';
-                    $tech_code = '';
-                    
-                    // Pobierz wszystkie technologie
-                    $technologie = kv_get_items('kv_technologia_options');
-                    
-                    // NAPRAWKA: Szukaj technologii po kombinacji mechanizm + technologia + kolor
-                    if (!empty($technologie) && $mechID !== '') {
-                        // Przeszukaj wszystkie technologie szukając dokładnego dopasowania
-                        foreach ($technologie as $tech_id => $tech_item) {
-                            // Sprawdź czy technologia należy do właściwego mechanizmu
-                            if (isset($tech_item['group']) && $tech_item['group'] == $mechID) {
-                                // Sprawdź czy nazwa technologii się zgadza (jeśli jest dostępna)
-                                $tech_matches_name = true;
-                                if (!empty($tech_name) && isset($tech_item['technology'])) {
-                                    $tech_matches_name = ($tech_item['technology'] === $tech_name);
-                                }
-                                
-                                // Sprawdź czy kolor się zgadza (jeśli był wybrany)
-                                $color_matches = true;
-                                if (!empty($colorID) && isset($tech_item['color'])) {
-                                    $color_matches = ($tech_item['color'] == $colorID);
-                                }
-                                
-                                // Jeśli wszystko się zgadza (mechanizm, technologia, kolor) - użyj tego kodu
-                                if ($tech_matches_name && $color_matches && isset($tech_item['code'])) {
-                                    $tech_code = $tech_item['code'];
-                                    error_log("PODSUMOWANIE: Znaleziono kod technologii dla mechID={$mechID}, colorID={$colorID}, tech={$tech_name}: {$tech_code}");
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    
+                    $tech_code = $slot['technologia_code'] ?? '';
+
                     // Wyświetl kod mechanizmu, jeśli istnieje
                     if (!empty($tech_code)):
                     ?>

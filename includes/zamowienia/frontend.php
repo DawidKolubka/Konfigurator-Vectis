@@ -1,4 +1,3 @@
-
 <?php
 defined('ABSPATH') or die('Brak dostępu');
 
@@ -25,8 +24,9 @@ function kv_moje_zamowienia_shortcode($atts) {
         $user_role = 'klient';
     }
     
+    $notice = '';
     // Obsługa akcji
-    if (isset($_POST['kv_action']) && wp_verify_nonce($_POST['kv_frontend_nonce'], 'kv_frontend_action')) {
+    if (isset($_POST['kv_action'], $_POST['kv_frontend_nonce'], $_POST['order_id']) && is_scalar($_POST['kv_frontend_nonce']) && is_scalar($_POST['order_id']) && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['kv_frontend_nonce'])), 'kv_frontend_action')) {
         $order_id = intval($_POST['order_id']);
         
         // Sprawdź uprawnienia w zależności od roli
@@ -59,24 +59,14 @@ function kv_moje_zamowienia_shortcode($atts) {
         
         switch ($_POST['kv_action']) {
             case 'cancel_order':
-                if (kv_cancel_order($order_id)) {
-                    echo '<div class="kv-notice kv-notice-success"><p>Zamówienie zostało anulowane.</p></div>';
+                if (in_array($order->status, array('draft', 'submitted'), true) && kv_cancel_order($order_id)) {
+                    $notice = '<div class="kv-notice kv-notice-success"><p>Zamówienie zostało anulowane.</p></div>';
                 } else {
-                    echo '<div class="kv-notice kv-notice-error"><p>Błąd podczas anulowania zamówienia.</p></div>';
+                    $notice = '<div class="kv-notice kv-notice-error"><p>Błąd podczas anulowania zamówienia.</p></div>';
                 }
                 break;
                 
-            case 'edit_order':
-                // Przekieruj do konfiguratora z ID zamówienia do edycji
-                $current_page_url = get_permalink();
-                $redirect_url = add_query_arg(array(
-                    'edit_order' => $order_id,
-                    'return_url' => urlencode($current_page_url)
-                ), site_url('/konfigurator/'));
-                
-                wp_redirect($redirect_url);
-                exit;
-                break;
+
         }
     }
     
@@ -84,6 +74,7 @@ function kv_moje_zamowienia_shortcode($atts) {
     ?>
     
     <div class="kv-frontend-orders">
+        <?php echo $notice; ?>
         <h2>Moje zamówienia 
             <small>(<?php echo esc_html(kv_get_role_display_name($user_role)); ?>)</small>
         </h2>
@@ -131,30 +122,25 @@ function kv_moje_zamowienia_shortcode($atts) {
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($orders as $order): ?>
+                        <?php foreach ($orders as $order): $order = (object) $order; ?>
                             <tr>
                                 <td><?php echo esc_html($order->order_number); ?></td>
                                 <td><?php echo esc_html($order->customer_order_number ?: '-'); ?></td>
-                                <td><?php echo date('d.m.Y H:i', strtotime($order->created_at)); ?></td>
+                                <td><?php echo esc_html(!empty($order->created_at) && strtotime($order->created_at) ? mysql2date('d.m.Y H:i', $order->created_at) : '—'); ?></td>
                                 <td>
                                     <span class="kv-status kv-status-<?php echo esc_attr($order->status); ?>">
                                         <?php echo kv_get_status_label($order->status); ?>
                                     </span>
                                 </td>
                                 <td>
-                                    <button type="button" class="kv-btn kv-btn-secondary" onclick="toggleOrderDetails(<?php echo $order->id; ?>)">
+                                    <button type="button" class="kv-btn kv-btn-secondary" aria-expanded="false" aria-controls="order-details-<?php echo (int) $order->id; ?>" onclick="toggleOrderDetails(<?php echo (int) $order->id; ?>, this)">
                                         Pokaż szczegóły
                                     </button>
                                 </td>
                                 <td>
                                     <div class="kv-actions">
                                         <?php if ($order->status === 'draft'): ?>
-                                            <form method="post" style="display: inline;">
-                                                <?php wp_nonce_field('kv_frontend_action', 'kv_frontend_nonce'); ?>
-                                                <input type="hidden" name="kv_action" value="edit_order">
-                                                <input type="hidden" name="order_id" value="<?php echo $order->id; ?>">
-                                                <button type="submit" class="kv-btn kv-btn-primary">Edytuj</button>
-                                            </form>
+                                            <a class="kv-btn kv-btn-primary" href="<?php echo esc_url(add_query_arg(array('edit_order' => (int) $order->id, 'step' => 5, 'return_url' => get_permalink()), site_url('/konfigurator/'))); ?>">Edytuj</a>
                                         <?php endif; ?>
                                         
                                         <?php if (in_array($order->status, ['draft', 'submitted'])): ?>
@@ -192,11 +178,22 @@ function kv_moje_zamowienia_shortcode($atts) {
     
     <style>
     .kv-frontend-orders {
+        width: 100%;
+        min-width: 0;
+        box-sizing: border-box;
         max-width: 1200px;
         margin: 0 auto;
         padding: 20px;
     }
     
+    .kv-frontend-orders .kv-btn {
+        line-height: 1.4;
+        min-height: 0;
+        letter-spacing: normal;
+        text-transform: none;
+        white-space: normal;
+    }
+
     .kv-orders-table-container {
         overflow-x: auto;
         margin: 20px 0;
@@ -313,7 +310,9 @@ function kv_moje_zamowienia_shortcode($atts) {
     }
     
     .kv-actions {
-        white-space: nowrap;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
     }
     
     .kv-order-details {
@@ -362,16 +361,18 @@ function kv_moje_zamowienia_shortcode($atts) {
     </style>
     
     <script>
-    function toggleOrderDetails(orderId) {
+    function toggleOrderDetails(orderId, button) {
         var row = document.getElementById('order-details-' + orderId);
-        var button = event.target;
+        if (!row || !button) return;
         
         if (row.style.display === 'none') {
             row.style.display = 'table-row';
             button.textContent = 'Ukryj szczegóły';
+            button.setAttribute('aria-expanded', 'true');
         } else {
             row.style.display = 'none';
             button.textContent = 'Pokaż szczegóły';
+            button.setAttribute('aria-expanded', 'false');
         }
     }
     </script>
@@ -430,7 +431,14 @@ function kv_cancel_order($order_id) {
  * Wyświetla szczegóły zamówienia na frontend
  */
 function kv_display_order_details_frontend($order) {
-    $order_data = json_decode($order->order_data, true);
+    $order = (object) $order;
+    $order_data = maybe_unserialize($order->order_data ?? '');
+    if (is_string($order_data)) {
+        $order_data = json_decode($order_data, true);
+    }
+    if (!is_array($order_data)) {
+        $order_data = array();
+    }
     
     // Pobierz opcje z bazy danych
     $seria_options = get_option('kv_seria_options', array());
@@ -471,7 +479,21 @@ function kv_display_order_details_frontend($order) {
     if (isset($order_data['items']) && is_array($order_data['items'])) {
         echo '<h4>Pozycje zamówienia (' . count($order_data['items']) . '):</h4>';
         
-        foreach ($order_data['items'] as $index => $item) {
+        foreach (array_values($order_data['items']) as $index => $item) {
+            if (!is_array($item)) continue;
+            // Konfigurator zapisuje sloty jako mechanizm_0, technologia_0 itd.
+            if (!isset($item['mechanizmy'])) {
+                $item['mechanizmy'] = array();
+                for ($slot = 0; $slot < 10; $slot++) {
+                    if (!empty($item['mechanizm_' . $slot])) {
+                        $item['mechanizmy'][$slot] = array(
+                            'mechanizm_id' => $item['mechanizm_' . $slot],
+                            'technologia_id' => $item['technologia_' . $slot] ?? '',
+                            'kolor_mechanizmu_id' => $item['kolor_mechanizmu_' . $slot] ?? '',
+                        );
+                    }
+                }
+            }
             echo '<div class="order-item-frontend">';
             echo '<h5>Pozycja ' . ($index + 1) . '</h5>';
             
@@ -483,6 +505,13 @@ function kv_display_order_details_frontend($order) {
             
             echo '<div class="order-detail-grid">';
             
+            if (!isset($item['quantity'])) $item['quantity'] = 1;
+            if (isset($item['quantity'])) {
+                echo '<div class="detail-item"><span class="label">Ilość:</span> ' . esc_html($item['quantity']) . '</div>';
+            }
+            if (isset($item['seria']) && !isset($seria_options[$item['seria']])) {
+                echo '<div class="detail-item"><span class="label">Seria:</span> ' . esc_html($item['seria']) . '</div>';
+            }
             // Seria
             if (isset($item['seria']) && isset($seria_options[$item['seria']])) {
                 echo '<div class="detail-item"><span class="label">Seria:</span> ' . esc_html($seria_options[$item['seria']]['name']) . '</div>';
@@ -519,7 +548,7 @@ function kv_display_order_details_frontend($order) {
                     }
                     
                     if (isset($slot_data['technologia_id']) && isset($technologia_options[$slot_data['technologia_id']])) {
-                        echo 'Technologia: ' . esc_html($technologia_options[$slot_data['technologia_id']]['name']) . '<br>';
+                        echo 'Technologia: ' . esc_html(($technologia_options[$slot_data['technologia_id']]['technology'] ?? $technologia_options[$slot_data['technologia_id']]['name'] ?? $slot_data['technologia_id'])) . '<br>';
                     }
                     
                     if (isset($slot_data['kolor_mechanizmu_id']) && isset($kolor_mechanizmu_options[$slot_data['kolor_mechanizmu_id']])) {
@@ -642,40 +671,62 @@ function kv_display_order_details_frontend($order) {
  * Generuje kod produktu dla frontend
  */
 function kv_generate_product_code_frontend($item, $seria_options, $ksztalt_options, $uklad_options, $kolor_ramki_options, $mechanizm_options) {
-    // Implementacja analogiczna do kv_generate_product_code_admin
-    $code_parts = array();
-    
-    // Seria
-    if (isset($item['seria']) && isset($seria_options[$item['seria']])) {
-        $code_parts[] = $seria_options[$item['seria']]['code'] ?? '';
-    }
-    
-    // Kształt
-    if (isset($item['ksztalt']) && isset($ksztalt_options[$item['ksztalt']])) {
-        $code_parts[] = $ksztalt_options[$item['ksztalt']]['code'] ?? '';
-    }
-    
-    // Układ
-    if (isset($item['uklad']) && isset($uklad_options[$item['uklad']])) {
-        $code_parts[] = $uklad_options[$item['uklad']]['code'] ?? '';
-    }
-    
-    // Kolor ramki
-    if (isset($item['kolor_ramki']) && isset($kolor_ramki_options[$item['kolor_ramki']])) {
-        $code_parts[] = $kolor_ramki_options[$item['kolor_ramki']]['code'] ?? '';
-    }
-    
-    // Mechanizmy
-    if (isset($item['mechanizmy']) && is_array($item['mechanizmy'])) {
-        foreach ($item['mechanizmy'] as $slot_data) {
-            if (isset($slot_data['mechanizm_id']) && isset($mechanizm_options[$slot_data['mechanizm_id']])) {
-                $code_parts[] = $mechanizm_options[$slot_data['mechanizm_id']]['code'] ?? '';
+        // Kod serii
+        $seria_code = 'IS';
+        if (isset($item['seria'])) {
+            foreach ($seria_options as $seria_option) {
+                if (isset($seria_option['name']) && $seria_option['name'] === $item['seria'] && isset($seria_option['fragment'])) {
+                    $seria_code = $seria_option['fragment'];
+                    break;
+                }
             }
         }
+        
+        // Kod kształtu  
+        $ksztalt_code = '0';
+        if (isset($item['ksztalt']) && isset($ksztalt_options[$item['ksztalt']]['snippet'])) {
+            $ksztalt_code = $ksztalt_options[$item['ksztalt']]['snippet'];
+        }
+        
+        // Kod układu
+        $uklad_code = '00';
+        if (isset($item['uklad'])) {
+            $uklad_data = $uklad_options[$item['uklad']] ?? [];
+            if (isset($uklad_data['code']) && !empty($uklad_data['code'])) {
+                $uklad_code = $uklad_data['code'];
+            } elseif (isset($uklad_data['snippet']) && !empty($uklad_data['snippet'])) {
+                $uklad_code = $uklad_data['snippet'];
+            }
+        }
+        
+        // Kod koloru ramki
+        $frame_color_code = '00';
+        if (isset($item['kolor_ramki']) && isset($kolor_ramki_options[$item['kolor_ramki']])) {
+            $color_data = $kolor_ramki_options[$item['kolor_ramki']];
+            if (isset($color_data['code']) && !empty($color_data['code'])) {
+                $frame_color_code = $color_data['code'];
+            } elseif (isset($color_data['snippet']) && !empty($color_data['snippet'])) {
+                $frame_color_code = $color_data['snippet'];
+            }
+        }
+        
+        // Kod mechanizmów
+        $mech_code = '';
+        for ($i = 0; $i < 10; $i++) {
+            if (isset($item['mechanizm_' . $i])) {
+                $mech_id = $item['mechanizm_' . $i];
+                if (isset($mechanizm_options[$mech_id]['snippet'])) {
+                    $mech_code .= $mechanizm_options[$mech_id]['snippet'];
+                }
+            }
+        }
+        
+        $mech_code = str_pad($mech_code, 5, '0');
+        $uklad_code = str_pad($uklad_code, 2, '0');
+        $frame_color_code = str_pad($frame_color_code, 2, '0');
+        
+        return strtoupper($seria_code . $ksztalt_code . "0-" . $mech_code . "-" . $uklad_code . $frame_color_code);
     }
-    
-    return implode('-', array_filter($code_parts));
-}
 
 // Rejestracja shortcode
 add_shortcode('moje-zamowienia', 'kv_moje_zamowienia_shortcode');
