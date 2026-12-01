@@ -5,6 +5,17 @@ function kv_salesperson_id($client_id) {
     return (int) get_user_meta($client_id, 'kv_salesperson_id', true);
 }
 
+// Zlecenie klienta musi mieć rzeczywistego odbiorcę, także dla starszych kont.
+function kv_has_order_reviewer($owner_id) {
+    if (kv_get_user_configurator_role($owner_id) !== 'klient') return true;
+    $sales_id = kv_salesperson_id($owner_id);
+    return $sales_id > 0 && kv_get_user_configurator_role($sales_id) === 'handlowiec';
+}
+
+function kv_missing_reviewer_message() {
+    return 'Nie można zlecić zamówienia do sprawdzenia: do konta klienta nie przypisano aktywnego handlowca. Skontaktuj się z administratorem. Zamówienie nie zostało przekazane.';
+}
+
 function kv_can_manage_client($client_id, $actor_id = null) {
     $actor_id = $actor_id === null ? get_current_user_id() : (int) $actor_id;
     $role = kv_get_user_configurator_role($actor_id);
@@ -59,6 +70,7 @@ function kv_transition_order($order_id, $new_status) {
     global $wpdb;
     $order = kv_get_order_by_id($order_id);
     if (!in_array($new_status, kv_allowed_order_transitions($order), true)) return false;
+    if ($new_status === 'new' && !kv_has_order_reviewer($order->user_id)) return false;
     $values = array('status' => $new_status, 'updated_at' => current_time('mysql'));
     if ($new_status === 'submitted' || (empty($order->handed_over_at) && $new_status === $order->status)) $values['handed_over_at'] = current_time('mysql');
     // Compare-and-swap chroni przed równoczesnym zwrotem i przekazaniem.
@@ -81,6 +93,9 @@ function kv_order_owner_for_save($data) {
 function kv_order_action_form($order) {
     $order = (object) $order;
     $labels = array('new' => 'Zleć do sprawdzenia', 'returned' => 'Zwróć klientowi do poprawy', 'submitted' => 'Sprawdzone — przekaż do biura');
+    if (in_array($order->status, array('draft', 'returned', 'new'), true) && !kv_has_order_reviewer($order->user_id)) {
+        echo '<p role="alert">' . esc_html(kv_missing_reviewer_message()) . '</p>';
+    }
     foreach (kv_allowed_order_transitions($order) as $status) {
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:inline-block;margin:4px">';
         wp_nonce_field('kv_transition_' . $order->id);
@@ -93,6 +108,8 @@ function kv_handle_transition() {
     $id = absint($_POST['order_id'] ?? 0);
     check_admin_referer('kv_transition_' . $id);
     $status = is_string($_POST['status'] ?? null) ? sanitize_key($_POST['status']) : '';
+    $order = kv_get_order_by_id($id);
+    if ($order && $status === 'new' && !kv_has_order_reviewer($order->user_id)) wp_die(kv_missing_reviewer_message());
     if (!kv_transition_order($id, $status)) wp_die('Brak uprawnień lub zamówienie zmieniło już status.', '', array('response' => 403));
     wp_safe_redirect(wp_get_referer() ?: home_url('/moje-konto/'));
     exit;

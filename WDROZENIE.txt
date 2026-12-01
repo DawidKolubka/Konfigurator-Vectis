@@ -1,3 +1,22 @@
+POPRAWKA 0.12.1 — zlecenia do sprawdzenia (2026-12-01)
+Potwierdzono lokalnie: konto klienta bez poprawnego kv_salesperson_id mogło przejść
+z draft do new i otrzymać potwierdzenie, choć żaden handlowiec nie widział zamówienia.
+Nowa wersja blokuje takie przekazanie we wszystkich ścieżkach zapisu.
+Usunięto również odwołanie do niezdefiniowanego $new_status przy tworzeniu zamówienia.
+
+Po podmianie wtyczki administrator powinien otworzyć „Klienci i konta konfiguratora”,
+znaleźć klienta ze zgłoszenia i przypisać właściwego handlowca.
+Przypisanie udostępnia jego zamówienia opiekunowi i powiadamia o zleceniach new/submitted
+bez handed_over_at. Powtórny zapis tego samego przypisania nie powtarza wiadomości.
+Nie zmieniamy automatycznie opiekunów ani nie udostępniamy danych wszystkim handlowcom.
+Sprawdź na hostingu listę i szczegóły zlecenia u opiekuna oraz faktyczne doręczenie maila.
+Lokalne testy używają atrap bazy i wp_mail, nie potwierdzają doręczenia SMTP.
+
+Test regresji: php tests/reviewer.php (463 asercje wraz z workflow).
+Test nie przechodzi na poprzednim kodzie; przechodzi po poprawce.
+Pozostałe: render.php (452), technology.php (8 przypadków), lint.php.
+Źródłem paczki 0.12.1 jest katalog github-work; pozostałe kopie są archiwalne.
+
 Konfigurator Vectis 0.12 — role i obieg zamówień
 
 Zachowano wcześniejsze poprawki panelu konta i doboru technologii.

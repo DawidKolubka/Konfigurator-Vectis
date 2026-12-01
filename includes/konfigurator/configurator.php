@@ -81,6 +81,12 @@ function kv_handle_global_actions() {
                     $order_data['status'] = 'new';
                 }
                 
+                if ($order_data['status'] === 'new') {
+                    $existing_order = isset($order_data['editing_order_id']) ? kv_get_order_by_id($order_data['editing_order_id']) : null;
+                    $owner_id = $existing_order ? $existing_order->user_id : kv_order_owner_for_save($order_data);
+                    if ($owner_id && !kv_has_order_reviewer($owner_id)) wp_die(kv_missing_reviewer_message());
+                }
+
                 // Zapisz zamówienie do bazy danych
                 error_log("Zapisywanie zamówienia do bazy - dane do zapisania: " . print_r($order_data, true));
                 

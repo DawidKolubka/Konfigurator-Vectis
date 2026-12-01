@@ -194,6 +194,7 @@ if ( ! function_exists('kv_save_configurator_order') ) {
         if (!kv_get_user_configurator_role()) return false;
         $owner_id = kv_order_owner_for_save($order_data);
         if (!$owner_id) return false;
+        if (($order_data['status'] ?? 'draft') === 'new' && !kv_has_order_reviewer($owner_id)) return false;
         if (!in_array($order_data['status'] ?? 'draft', array('draft', 'new'), true)) return false;
         global $wpdb;
         
@@ -266,6 +267,7 @@ if ( ! function_exists('kv_update_existing_order') ) {
     function kv_update_existing_order($order_id, $order_data) {
         $existing = kv_get_order_by_id($order_id);
         if (!kv_can_edit_order($existing)) return false;
+        if (($order_data['status'] ?? 'draft') === 'new' && !kv_has_order_reviewer($existing->user_id)) return false;
         if (!in_array($order_data['status'] ?? 'draft', array('draft', 'new'), true)) return false;
         global $wpdb;
         

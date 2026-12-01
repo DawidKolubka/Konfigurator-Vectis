@@ -21,7 +21,7 @@ function kv_accounts_panel() {
     foreach (get_users(array('role' => 'subscriber')) as $client) {
         if (!kv_can_manage_client($client->ID)) continue;
         echo '<li>' . esc_html($client->display_name . ' — ' . $client->user_email);
-        $sales = get_userdata(kv_salesperson_id($client->ID));
+        $sales = kv_has_order_reviewer($client->ID) ? get_userdata(kv_salesperson_id($client->ID)) : false;
         echo ' / Opiekun: ' . esc_html($sales ? $sales->display_name : 'Nieprzypisany');
         if (in_array($role, array('administrator', 'handlowiec', 'biuro'), true)) {
             echo '<form style="display:inline-block;margin:8px" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
@@ -77,7 +77,19 @@ function kv_assign_client() {
     $sales = absint($_POST['salesperson_id'] ?? 0);
     if (kv_get_user_configurator_role() !== 'administrator' || !kv_can_manage_client($client)
         || !$sales || kv_get_user_configurator_role($sales) !== 'handlowiec') wp_die('Brak uprawnień lub nieprawidłowe konta.', '', array('response' => 403));
+    $previous_sales = kv_salesperson_id($client);
     update_user_meta($client, 'kv_salesperson_id', $sales);
+    if (kv_salesperson_id($client) !== $sales) wp_die('Nie udało się zapisać przypisania handlowca. Spróbuj ponownie.');
+    // Odzyskaj również zlecenia wysłane przed poprawnym przypisaniem opiekuna.
+    if ($previous_sales !== $sales) {
+        foreach (kv_get_orders() as $row) {
+            $order = (object) $row;
+            if ((int) $order->user_id !== $client || !empty($order->handed_over_at)
+                || !in_array($order->status, array('new', 'submitted'), true)) continue;
+            $user = get_userdata($client);
+            kv_notify_admin_new_order($order, maybe_unserialize($order->order_data), $user->display_name);
+        }
+    }
     wp_safe_redirect(wp_get_referer() ?: home_url('/moje-konto/'));
     exit;
 }

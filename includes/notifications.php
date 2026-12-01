@@ -22,10 +22,7 @@ function kv_send_new_order_notification($order_id, $order_data, $created_order =
     if ($order->user_id > 0) {
         $user = get_userdata($order->user_id);
         if ($user) {
-            if (in_array($new_status, array('new', 'submitted'), true)) {
-        kv_notify_admin_new_order($order, maybe_unserialize($order->order_data), $user->display_name);
-    }
-    $customer_email = $user->user_email;
+            $customer_email = $user->user_email;
             $customer_name = $user->display_name ?: $user->user_login;
         }
     }
