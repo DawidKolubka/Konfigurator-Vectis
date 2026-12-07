@@ -1,3 +1,8 @@
+> Aktualizacja 0.12.2: adres `patrik.bielek@isdvectis.pl` jest tymczasowo
+> wykluczony ze wszystkich powiadomień zamówień wysyłanych przez konfigurator.
+> Aktualny obieg: administratorzy i przypisany handlowiec, biuro po przekazaniu.
+> Poniższy opis pierwotnego systemu jest historyczny; szczegóły w `WDROZENIE.txt`.
+
 # System powiadomień email - Konfigurator Vectis
 
 ## 📧 **Co zostało zaimplementowane:**

@@ -1,3 +1,23 @@
+POPRAWKA 0.12.2 — wyłączenie odbiorcy powiadomień (2026-12-07)
+Adres patrik.bielek@isdvectis.pl jest wyłączony z powiadomień o nowych
+zamówieniach, potwierdzeń oraz zmian statusu, niezależnie od roli/przypisania.
+Porównanie ignoruje wielkość liter i otaczające spacje. Inni odbiorcy bez zmian.
+Blokada dotyczy wysyłki konfiguratora; nie usuwa konta ani uprawnień użytkownika.
+Aby cofnąć blokadę, zmień kv_order_notification_email_allowed w notifications.php.
+
+Ustalono z kodu: odbiorcy są dobierani automatycznie według ról WordPress
+(administratorzy, biuro po przekazaniu) i przypisanego handlowca.
+Samo utworzenie skrzynki pocztowej nie dodaje odbiorcy. Bez dostępu do produkcji
+nie potwierdzono roli tego konta, wersji wtyczki ani przekierowań na serwerze poczty.
+Przekierowania lub dodatkowe kopie dodawane poza wtyczką wymagają osobnej korekty.
+
+Wgraj paczkę Konfigurator-Vectis-0.12.2.zip jako aktualizację istniejącej wtyczki,
+zachowując jej nazwę katalogu. Następnie sprawdź odbiorców w logu poczty WordPress
+oraz przekierowania/aliasy skrzynek. Nie wykonano wdrożenia na produkcji.
+Test regresji: php tests/notifications.php — PASS: 25 nowych sprawdzeń oraz
+441 sprawdzeń obiegu. php tests/lint.php — PASS: 64 pliki PHP.
+Testy uruchomiono na PHP 8.2.27 z aplikacji Local, bez rzeczywistej wysyłki maili.
+
 POPRAWKA 0.12.1 — zlecenia do sprawdzenia (2026-12-01)
 Potwierdzono lokalnie: konto klienta bez poprawnego kv_salesperson_id mogło przejść
 z draft do new i otrzymać potwierdzenie, choć żaden handlowiec nie widział zamówienia.

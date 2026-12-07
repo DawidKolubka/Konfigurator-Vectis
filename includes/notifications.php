@@ -6,6 +6,23 @@ defined('ABSPATH') or die('Brak dostępu');
  */
 
 /**
+ * Tymczasowe wyłączenie adresu z powiadomień zamówień na prośbę właściciela.
+ * Nie zmienia uprawnień konta ani pozostałej poczty WordPressa.
+ */
+function kv_order_notification_email_allowed($email) {
+    return strtolower(trim($email)) !== 'patrik.bielek@isdvectis.pl';
+}
+
+function kv_filter_order_notification_emails($emails) {
+    return array_values(array_filter($emails, 'kv_order_notification_email_allowed'));
+}
+
+function kv_send_order_email($email, $subject, $message, $headers) {
+    if (!kv_order_notification_email_allowed($email)) return false;
+    return wp_mail($email, $subject, $message, $headers);
+}
+
+/**
  * Wysyła powiadomienie email o nowym zamówieniu
  */
 function kv_send_new_order_notification($order_id, $order_data, $created_order = null) {
@@ -62,7 +79,7 @@ function kv_notify_admin_new_order($order, $order_data, $customer_name) {
     
     $sent = false;
     foreach ($recipients as $email) {
-        $result = wp_mail($email, $subject, $message, $headers);
+        $result = kv_send_order_email($email, $subject, $message, $headers);
         if ($result) {
             $sent = true;
         }
@@ -84,7 +101,7 @@ function kv_notify_customer_order_confirmation($order, $order_data, $customer_em
         'From: ' . get_option('blogname') . ' <' . get_option('admin_email') . '>'
     );
     
-    return wp_mail($customer_email, $subject, $message, $headers);
+    return kv_send_order_email($customer_email, $subject, $message, $headers);
 }
 
 /**
@@ -130,7 +147,7 @@ function kv_send_order_status_notification($order_id, $old_status, $new_status) 
         'From: ' . get_option('blogname') . ' <' . get_option('admin_email') . '>'
     );
     
-    return wp_mail($customer_email, $subject, $message, $headers);
+    return kv_send_order_email($customer_email, $subject, $message, $headers);
 }
 
 /**
@@ -158,7 +175,7 @@ function kv_get_admin_notification_emails() {
     }
     
     // Pozwól na filtrowanie adresów
-    return apply_filters('kv_admin_notification_emails', $emails);
+    return kv_filter_order_notification_emails(apply_filters('kv_admin_notification_emails', $emails));
 }
 
 /**
@@ -442,5 +459,5 @@ function kv_workflow_notification_emails($order) {
     if (kv_get_user_configurator_role($order->user_id) === 'handlowiec') $sales_id = $order->user_id;
     $sales = $sales_id ? get_userdata($sales_id) : false;
     if ($sales && kv_can_view_order($order, $sales->ID)) $emails[] = $sales->user_email;
-    return array_unique($emails);
+    return kv_filter_order_notification_emails(array_unique($emails));
 }
