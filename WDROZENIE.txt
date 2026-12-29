@@ -1,3 +1,11 @@
+KONFIGURATOR VECTIS 0.15.1 — kody produktów i tabela zamówień
+
+Aktualizacja z 0.15.0 bez zmian w bazie. Panel Zamówienia korzysta z tego
+samego generatora kodów co Moje konto. Poszerzono kolumnę statusu,
+ograniczono szerokość szczegółów i dopasowano przyciski do komórki.
+Po aktualizacji porównaj kod pozycji 1 zamówienia 49 w obu widokach
+(ISDR0-12300-13(P4)) i sprawdź status Częściowo zrealizowane.
+
 KONFIGURATOR VECTIS 0.15.0 — slajdy 43 i 44
 
 Wdrożenie z 0.12.2

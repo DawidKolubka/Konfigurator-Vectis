@@ -84,17 +84,17 @@ if ( ! function_exists('kv_admin_page') ) {
             $orders = kv_get_orders();
             if ( ! empty( $orders ) ) {
                 echo '<h2>Lista zamówień (' . count($orders) . ')</h2>';
-                echo '<div style="overflow-x:auto"><table class="wp-list-table widefat fixed striped kv-staff-orders" style="min-width:1450px">';
+                echo '<div style="overflow-x:auto"><table class="wp-list-table widefat fixed striped kv-staff-orders" style="min-width:1450px;max-width:1960px">';
                 echo '<thead><tr>';
-                echo '<th style="width: 60px;">ID</th>';
-                echo '<th style="width: 120px;">Numer zamówienia</th>';
-                echo '<th style="width: 100px;">Data utworzenia</th>';
-                echo '<th style="width: 80px;">Status</th>';
-                echo '<th style="width: 120px;">Numer klienta</th>';
-                echo '<th style="width: 150px;">Uwagi</th>';
-                echo '<th style="width: 150px;">Komentarze</th>';
+                echo '<th style="width: 4%;">ID</th>';
+                echo '<th style="width: 10%;">Numer zamówienia</th>';
+                echo '<th style="width: 8%;">Data utworzenia</th>';
+                echo '<th style="width: 14%;">Status</th>';
+                echo '<th style="width: 8%;">Numer klienta</th>';
+                echo '<th style="width: 9%;">Uwagi</th>';
+                echo '<th style="width: 8%;">Komentarze</th>';
                 echo '<th>Szczegóły zamówienia</th>';
-                echo '<th style="width: 200px;">Akcje</th>';
+                echo '<th style="width: 15%;">Akcje</th>';
                 echo '</tr></thead>';
                 echo '<tbody>';
                 
@@ -110,7 +110,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     $status_label = kv_get_status_label($status);
                     $status_class = 'status-' . $status;
                     
-                    echo '<td>';
+                    echo '<td class="kv-order-status">';
                     echo '<span class="' . $status_class . '">' . esc_html($status_label) . '</span>';
                     
                     // Dodaj dropdown do zmiany statusu dla uprawnnionych ról
@@ -384,7 +384,29 @@ if ( ! function_exists('kv_admin_page') ) {
         
         <style>
         .kv-staff-orders tr:target { background: #eaf5ff; scroll-margin-top: 45px; }
+        .kv-staff-orders th, .kv-staff-orders td { box-sizing: border-box; }
         .kv-staff-orders td { overflow-wrap: anywhere; }
+        .kv-staff-orders td.kv-order-status,
+        .kv-staff-orders .kv-order-status .button {
+            overflow-wrap: normal;
+            word-break: normal;
+            white-space: normal;
+            text-align: center;
+        }
+        .kv-staff-orders .kv-order-status > span,
+        .kv-staff-orders .kv-order-status form,
+        .kv-staff-orders .kv-order-status .button {
+            display: block;
+            width: 100%;
+            box-sizing: border-box;
+            line-height: 1.4;
+            padding: 6px 8px;
+        }
+        .kv-staff-orders .kv-order-status form {
+            margin: 6px 0 0 !important;
+            display: block !important;
+            padding: 0;
+        }
         .kv-staff-orders form .button { white-space: normal; height: auto; max-width: 100%; }
         .kv-staff-orders textarea { max-width: 100%; }
         .kv-staff-orders summary { cursor: pointer; }
@@ -780,61 +802,8 @@ if ( ! function_exists('kv_generate_product_code_admin') ) {
      * Generuje kod produktu dla potrzeb panelu administracyjnego
      */
     function kv_generate_product_code_admin($item, $seria_options, $ksztalt_options, $uklad_options, $kolor_ramki_options, $mechanizm_options) {
-        // Kod serii
-        $seria_code = 'IS';
-        if (isset($item['seria'])) {
-            foreach ($seria_options as $seria_option) {
-                if (isset($seria_option['name']) && $seria_option['name'] === $item['seria'] && isset($seria_option['fragment'])) {
-                    $seria_code = $seria_option['fragment'];
-                    break;
-                }
-            }
-        }
-        
-        // Kod kształtu  
-        $ksztalt_code = '0';
-        if (isset($item['ksztalt']) && isset($ksztalt_options[$item['ksztalt']]['snippet'])) {
-            $ksztalt_code = $ksztalt_options[$item['ksztalt']]['snippet'];
-        }
-        
-        // Kod układu
-        $uklad_code = '00';
-        if (isset($item['uklad'])) {
-            $uklad_data = $uklad_options[$item['uklad']] ?? [];
-            if (isset($uklad_data['code']) && !empty($uklad_data['code'])) {
-                $uklad_code = $uklad_data['code'];
-            } elseif (isset($uklad_data['snippet']) && !empty($uklad_data['snippet'])) {
-                $uklad_code = $uklad_data['snippet'];
-            }
-        }
-        
-        // Kod koloru ramki
-        $frame_color_code = '00';
-        if (isset($item['kolor_ramki']) && isset($kolor_ramki_options[$item['kolor_ramki']])) {
-            $color_data = $kolor_ramki_options[$item['kolor_ramki']];
-            if (isset($color_data['code']) && !empty($color_data['code'])) {
-                $frame_color_code = $color_data['code'];
-            } elseif (isset($color_data['snippet']) && !empty($color_data['snippet'])) {
-                $frame_color_code = $color_data['snippet'];
-            }
-        }
-        
-        // Kod mechanizmów
-        $mech_code = '';
-        for ($i = 0; $i < 10; $i++) {
-            if (isset($item['mechanizm_' . $i])) {
-                $mech_id = $item['mechanizm_' . $i];
-                if (isset($mechanizm_options[$mech_id]['snippet'])) {
-                    $mech_code .= $mechanizm_options[$mech_id]['snippet'];
-                }
-            }
-        }
-        
-        $mech_code = str_pad($mech_code, 5, '0');
-        $uklad_code = str_pad(substr($uklad_code, 0, 2), 2, '0');
-        $frame_color_code = str_pad(substr($frame_color_code, 0, 2), 2, '0');
-        
-        return strtoupper($seria_code . $ksztalt_code . "0-" . $mech_code . "-" . $uklad_code . $frame_color_code);
+        // Wspólny format z widokiem „Moje konto”, także dla wieloznakowych oznaczeń.
+        return kv_generate_product_code_frontend($item, $seria_options, $ksztalt_options, $uklad_options, $kolor_ramki_options, $mechanizm_options);
     }
 }
 
