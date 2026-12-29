@@ -1,3 +1,38 @@
+KONFIGURATOR VECTIS 0.15.0 — slajdy 43 i 44
+
+Wdrożenie z 0.12.2
+1. Wykonaj kopię bazy i plików. Zaktualizuj istniejącą wtyczkę paczką
+   Konfigurator-Vectis-0.15.0.zip. Nie trzeba instalować wersji pośrednich.
+2. Przy ładowaniu WordPressa wtyczka dodaje kolumnę fulfillment do vectis_orders
+   (kv_db_version 1.3). Dotychczasowy PDF i numer listu są widoczne jako
+   wysyłka archiwalna. Po rozpoczęciu pracy z nową wersją nie zapisuj
+   dokumentów w starszej wtyczce, która nie obsługuje historii.
+3. Na kontach testowych sprawdź po aktualizacji poniższy obieg, dostępność
+   grafik z katalogu, limity uploadu PDF i doręczenie maili przez SMTP.
+
+Obsługa
+• W panelu Zamówienia administrator, przypisany handlowiec i biuro po
+  przekazaniu mogą dodać komentarz wewnętrzny. Uwagi klienta są osobne.
+• Biuro lub administrator otwiera Kompletowanie w szczegółach zamówienia.
+  Lista magazynowa sumuje elementy całego zamówienia, również już wysłane.
+  Wpisuj narastająco pełne zestawy zebrane i wysłane. Przy wysłaniu samej
+  ramki zostaw zestaw otwarty i wpisz brakujące części w uwagach wewnętrznych.
+  Zapis postępu nie wysyła maila ani nie zmienia statusu.
+• W Dokumentach i wysyłce wpisz numer listu lub opis, opcjonalnie dołącz PDF.
+  Opis jest widoczny dla klienta. Każda nowa wysyłka powiadamia klienta
+  i handlowca. Dodatkową fakturę przypisz do wybranej wysyłki bez nowego maila.
+  Po zapisie odśwież inne otwarte karty przed kolejną zmianą.
+• Zmień status ręcznie. Zmiana statusu i wysyłka to osobne powiadomienia.
+  Przy kolejnej przesyłce częściowej nie trzeba zmieniać statusu ponownie.
+• Podgląd korzysta z aktualnego katalogu grafik. Brakujące dane sprawdź
+  w opisie pozycji. Nie odtwarzamy historycznych zdjęć usuniętych z katalogu.
+
+Weryfikacja lokalna
+Testy PHP 8.2 i 8.4 oraz test migracji z 0.12.2 na osobnym WordPressie
+z MySQL 8.0. Sprawdzono komentarze, role, zapisy, powiadomienia przechwycone
+przed wysłaniem, dwa pliki testowe PDF oraz pobieranie starej faktury.
+Poniższe wpisy opisują wersje historyczne.
+
 POPRAWKA 0.12.2 — wyłączenie odbiorcy powiadomień (2026-12-07)
 Adres patrik.bielek@isdvectis.pl jest wyłączony z powiadomień o nowych
 zamówieniach, potwierdzeń oraz zmian statusu, niezależnie od roli/przypisania.

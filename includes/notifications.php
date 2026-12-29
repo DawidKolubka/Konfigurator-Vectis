@@ -105,7 +105,7 @@ function kv_notify_customer_order_confirmation($order, $order_data, $customer_em
 }
 
 /**
- * Wysyła powiadomienie o zmianie statusu zamówienia
+ * Rozróżnia przekazanie do biura od przyjęcia do sprawdzenia.
  */
 function kv_review_title($order) {
     return !empty($order->handed_over_at) ? 'Zamówienie przekazane do biura' : 'Nowe zamówienie do sprawdzenia';
@@ -263,7 +263,7 @@ function kv_get_new_order_admin_email_template($order, $order_data, $customer_na
  */
 function kv_get_order_confirmation_email_template($order, $order_data, $customer_name) {
     $site_name = get_option('blogname');
-    $my_account_url = kv_order_mail_url($order, $staff ?? false); // Dostosuj URL do swojej strony
+    $my_account_url = kv_order_mail_url($order, false);
     
     ob_start();
     ?>
@@ -336,7 +336,7 @@ function kv_get_order_confirmation_email_template($order, $order_data, $customer
  */
 function kv_get_status_change_email_template($order, $old_status, $new_status, $customer_name, $staff = false) {
     $site_name = get_option('blogname');
-    $my_account_url = kv_order_mail_url($order, $staff ?? false);
+    $my_account_url = kv_order_mail_url($order, $staff);
     
     $status_colors = array(
         'new' => '#6f42c1',

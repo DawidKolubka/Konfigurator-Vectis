@@ -85,7 +85,7 @@ function kv_moje_zamowienia_shortcode($atts) {
                             <tr id="order-details-<?php echo $order->id; ?>" class="kv-order-details-row" style="display: <?php echo $open ? 'table-row' : 'none'; ?>;">
                                 <td colspan="6">
                                     <div class="kv-order-details">
-                                        <?php kv_display_order_details_frontend($order); ?>
+                                        <?php kv_display_order_details_frontend($order); kv_picking_panel($order); ?>
                                     </div>
                                 </td>
                             </tr>
@@ -385,6 +385,9 @@ function kv_display_order_details_frontend($order) {
         echo '</div>';
     }
     
+    if (in_array(kv_get_user_configurator_role(), array('biuro', 'administrator', 'handlowiec'), true)) {
+        echo '<p><a href="' . esc_url(kv_order_mail_url($order, true)) . '">Dodaj komentarz wewnętrzny w panelu zamówień</a></p>';
+    }
     $comments = kv_get_order_comments($order->id);
     if ($comments) {
         echo '<h4>Komentarze wewnętrzne</h4><ul>';

@@ -7,6 +7,7 @@ function kv_can_process_order($order) {
 }
 
 require_once __DIR__ . '/shipments.php';
+require_once __DIR__ . '/picking.php';
 
 function kv_order_documents_form($order) {
     $order = (object) $order;

@@ -84,7 +84,7 @@ if ( ! function_exists('kv_admin_page') ) {
             $orders = kv_get_orders();
             if ( ! empty( $orders ) ) {
                 echo '<h2>Lista zamówień (' . count($orders) . ')</h2>';
-                echo '<table class="wp-list-table widefat fixed striped">';
+                echo '<div style="overflow-x:auto"><table class="wp-list-table widefat fixed striped kv-staff-orders" style="min-width:1450px">';
                 echo '<thead><tr>';
                 echo '<th style="width: 60px;">ID</th>';
                 echo '<th style="width: 120px;">Numer zamówienia</th>';
@@ -147,6 +147,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     echo '<td>';
                     if ( is_array( $order_data ) ) {
                         kv_display_order_details($order_data);
+                        kv_picking_panel($order);
                     } else {
                         echo esc_html( $order_data );
                     }
@@ -193,7 +194,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     echo '</td>';
                     echo '</tr>';
                 }
-                echo '</tbody></table>';
+                echo '</tbody></table></div>';
             } else {
                 echo '<div class="notice notice-info"><p>Brak zamówień w systemie.</p></div>';
             }
@@ -382,6 +383,11 @@ if ( ! function_exists('kv_admin_page') ) {
         </script>
         
         <style>
+        .kv-staff-orders tr:target { background: #eaf5ff; scroll-margin-top: 45px; }
+        .kv-staff-orders td { overflow-wrap: anywhere; }
+        .kv-staff-orders form .button { white-space: normal; height: auto; max-width: 100%; }
+        .kv-staff-orders textarea { max-width: 100%; }
+        .kv-staff-orders summary { cursor: pointer; }
         .order-details {
             max-height: 300px;
             overflow-y: auto;
