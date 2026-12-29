@@ -21,6 +21,7 @@ if ( ! function_exists('kv_create_orders_table') ) {
             order_notes text,
             status varchar(20) DEFAULT 'draft',
             handed_over_at datetime NULL,
+            fulfillment longtext NULL,
             tracking_number varchar(190) NOT NULL DEFAULT '',
             created_at datetime DEFAULT CURRENT_TIMESTAMP NOT NULL,
             updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -106,6 +107,7 @@ if ( ! function_exists('kv_update_orders_table_structure') ) {
         // Dodaj brakujące kolumny
         $new_columns = array(
             'handed_over_at' => "ALTER TABLE $table_name ADD COLUMN handed_over_at datetime NULL",
+            'fulfillment' => "ALTER TABLE $table_name ADD COLUMN fulfillment longtext NULL",
             'tracking_number' => "ALTER TABLE $table_name ADD COLUMN tracking_number varchar(190) NOT NULL DEFAULT ''",
             'user_id' => "ALTER TABLE $table_name ADD COLUMN user_id bigint(20) unsigned NOT NULL DEFAULT 0",
             'customer_order_number' => "ALTER TABLE $table_name ADD COLUMN customer_order_number varchar(100)",

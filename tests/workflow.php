@@ -127,7 +127,7 @@ $actor=1;$_POST['account_role']='editor';redirected('kv_create_account','Admin c
 $actor=2;$_POST=array('client_id'=>6,'salesperson_id'=>2);denied('kv_assign_client','Salesperson cannot steal client');
 $actor=1;$_POST=array('client_id'=>6,'salesperson_id'=>2);redirected('kv_assign_client','Admin reassigns client');check(kv_salesperson_id(6)===2,'Reassignment persisted');
 $actor=4;check(kv_order_owner_for_save(array('client_user_id'=>5))===5,'Office can prepare client order');check(kv_order_owner_for_save(array())===0,'Office must select client');
-$wpdb->rows[10]=order_fixture('new');$_POST=array('order_id'=>10,'tracking_number'=>'XYZ');$_GET=array('order_id'=>10);
+$wpdb->rows[10]=order_fixture('new');$_POST=array('order_id'=>10,'tracking_number'=>'XYZ','revision'=>'0');$_GET=array('order_id'=>10);
 denied('kv_save_documents','Office cannot update unforwarded documents');denied('kv_download_invoice','Office cannot download unforwarded invoice');
 $wpdb->rows[10]=order_fixture('submitted',5,'2026-11-19 12:00:00');
 redirected('kv_save_documents','Office saves tracking after handover');check($wpdb->rows[10]->tracking_number==='XYZ','Tracking persisted');

@@ -6,23 +6,13 @@ function kv_can_process_order($order) {
         && in_array(kv_get_user_configurator_role(), array('biuro', 'administrator'), true);
 }
 
+require_once __DIR__ . '/shipments.php';
+
 function kv_order_documents_form($order) {
     $order = (object) $order;
     if (!kv_can_view_order($order)) return;
     echo '<details><summary>Dokumenty i wysyłka</summary>';
-    if (!empty($order->tracking_number)) echo '<p>Numer listu: ' . esc_html($order->tracking_number) . '</p>';
-    $invoice_name = get_option('kv_invoice_name_' . $order->id);
-    if ($invoice_name) {
-        $url = wp_nonce_url(add_query_arg(array('action' => 'kv_download_invoice', 'order_id' => $order->id), admin_url('admin-post.php')), 'kv_invoice_' . $order->id);
-        echo '<p><a href="' . esc_url($url) . '">Pobierz fakturę: ' . esc_html($invoice_name) . '</a></p>';
-    }
-    if (kv_can_process_order($order)) {
-        echo '<form method="post" enctype="multipart/form-data" action="' . esc_url(admin_url('admin-post.php')) . '">';
-        wp_nonce_field('kv_documents_' . $order->id);
-        echo '<input type="hidden" name="action" value="kv_save_documents"><input type="hidden" name="order_id" value="' . (int) $order->id . '">';
-        echo '<p><label>Numer listu przewozowego <input name="tracking_number" maxlength="190" value="' . esc_attr($order->tracking_number ?? '') . '"></label></p>';
-        echo '<p><label>Faktura PDF (do 2 MB; zastępuje poprzednią) <input type="file" name="invoice" accept="application/pdf"></label></p><button class="button">Zapisz dokumenty</button></form>';
-    }
+    kv_shipment_panel($order);
     echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><h4>Tabela dla klienta</h4>';
     wp_nonce_field('kv_export_' . $order->id);
     echo '<input type="hidden" name="action" value="kv_export_order"><input type="hidden" name="order_id" value="' . (int) $order->id . '">';
@@ -36,9 +26,22 @@ function kv_save_documents() {
     global $wpdb;
     $id = absint($_POST['order_id'] ?? 0);
     check_admin_referer('kv_documents_' . $id);
-    if (!kv_can_process_order(kv_get_order_by_id($id))) wp_die('Brak uprawnień.', '', array('response' => 403));
-    $tracking = is_string($_POST['tracking_number'] ?? null) ? sanitize_text_field(wp_unslash($_POST['tracking_number'])) : '';
-    if (strlen($tracking) > 190) wp_die('Numer listu jest za długi.');
+    $order = kv_get_order_by_id($id);
+    if (!kv_can_process_order($order)) wp_die('Brak uprawnień.', '', array('response' => 403));
+    $state = kv_fulfillment($order);
+    kv_check_revision($state);
+    $tracking = kv_shipping_text('tracking_number', 190);
+    $note = kv_shipping_text('contents', 500);
+    $target = $_POST['shipment'] ?? 'new';
+    $new = $target === 'new';
+    if ($new) {
+        if ($tracking === '' && $note === '') wp_die('Podaj numer listu lub opis wysyłki.');
+        $target = count($state['shipments']);
+        $state['shipments'][] = array('tracking' => $tracking, 'contents' => $note, 'date' => current_time('mysql'), 'files' => array());
+    } elseif (!is_string($target) || !ctype_digit($target) || !isset($state['shipments'][$target])) {
+        wp_die('Nieprawidłowa wysyłka.');
+    }
+    $key = null;
     $invoice = $_FILES['invoice'] ?? null;
     if ($invoice && ($invoice['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
         if ($invoice['error'] !== UPLOAD_ERR_OK || !is_uploaded_file($invoice['tmp_name']) || filesize($invoice['tmp_name']) > 2 * 1024 * 1024) wp_die('Błąd pliku lub przekroczono limit 2 MB.');
@@ -46,11 +49,17 @@ function kv_save_documents() {
         $name = sanitize_file_name($invoice['name']);
         if (strtolower(pathinfo($name, PATHINFO_EXTENSION)) !== 'pdf' || substr($content, 0, 5) !== '%PDF-') wp_die('Wymagany plik PDF.');
         // Prywatne dane, bez publicznego URL do uploads. Nie ładuj plików z autoload.
-        $encoded = base64_encode($content);
-        if (!update_option('kv_invoice_data_' . $id, $encoded, false) && get_option('kv_invoice_data_' . $id) !== $encoded) wp_die('Nie udało się zapisać faktury.');
-        update_option('kv_invoice_name_' . $id, $name, false);
+        $key = wp_generate_uuid4();
+        if (!add_option('kv_invoice_data_' . $id . '_' . $key, base64_encode($content), '', false)) wp_die('Nie udało się zapisać faktury.');
+        $state['shipments'][$target]['files'][$key] = $name;
+    } elseif (!$new) {
+        wp_die('Wybierz fakturę PDF.');
     }
-    if ($wpdb->update($wpdb->prefix . 'vectis_orders', array('tracking_number' => $tracking), array('id' => $id)) === false) wp_die('Błąd zapisu numeru listu.');
+    if (!kv_store_fulfillment($order, $state, $new ? $tracking : null)) {
+        if ($key) delete_option('kv_invoice_data_' . $id . '_' . $key);
+        wp_die('Nie zapisano danych. Odśwież zamówienie i sprawdź historię wysyłek przed ponowieniem.');
+    }
+    if ($new) kv_notify_shipment($order, $state['shipments'][$target]);
     wp_safe_redirect(wp_get_referer() ?: home_url('/moje-konto/'));
     exit;
 }
@@ -59,14 +68,17 @@ add_action('admin_post_kv_save_documents', 'kv_save_documents');
 function kv_download_invoice() {
     $id = absint($_GET['order_id'] ?? 0);
     check_admin_referer('kv_invoice_' . $id);
-    if (!kv_get_order_by_id($id)) wp_die('Brak uprawnień.', '', array('response' => 403));
-    $content = base64_decode(get_option('kv_invoice_data_' . $id, ''), true);
+    $order = kv_get_order_by_id($id);
+    if (!$order) wp_die('Brak uprawnień.', '', array('response' => 403));
+    $key = $_GET['file'] ?? 'legacy';
+    $file = kv_invoice_option($order, $key);
+    $content = $file ? base64_decode(get_option($file, ''), true) : false;
     if (!$content) wp_die('Brak faktury.', '', array('response' => 404));
     while (ob_get_level()) ob_end_clean();
     nocache_headers();
     header('Content-Type: application/pdf');
     header('X-Content-Type-Options: nosniff');
-    header('Content-Disposition: attachment; filename="faktura-' . $id . '.pdf"');
+    header('Content-Disposition: attachment; filename="faktura-' . $id . '-' . $key . '.pdf"');
     echo $content;
     exit;
 }

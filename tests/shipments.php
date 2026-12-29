@@ -1,0 +1,36 @@
+<?php
+if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
+require __DIR__ . '/render.php';
+$actor = 4;
+$order = order_fixture('processing', 5, current_time('mysql'));
+$order->tracking_number = 'OLD';
+$options['kv_invoice_name_10'] = 'old.pdf';
+$wpdb->rows[10] = $order;
+$mail = array();
+$_POST = array('order_id'=>10, 'tracking_number'=>'ABC', 'revision'=>'0', 'contents'=>'Ramki');
+redirected('kv_save_documents', 'First shipment');
+denied('kv_save_documents', 'No repeated dispatch on replay');
+check($mail === array('u5@example.test','u2@example.test'), 'Only customer and salesperson notified once');
+$_POST['revision'] = '1';
+$_POST['tracking_number'] = 'DEF';
+$_POST['contents'] = 'Mechanizmy';
+redirected('kv_save_documents', 'Second shipment');
+$state = kv_fulfillment($order);
+check(array_column($state['shipments'], 'tracking') === array('OLD','ABC','DEF'), 'Preserve old tracking and both new shipments');
+check(count($mail)===4 && $order->status==='processing', 'Manual status and both shipment notifications');
+check(kv_invoice_option($order, 'legacy') === 'kv_invoice_data_10', 'Old PDF accessible');
+$key = '12345678-1234-1234-1234-123456789abc';
+check(!kv_invoice_option($order, $key), 'Cannot select arbitrary document');
+$state['shipments'][2]['files'][$key] = 'new.pdf';
+check(kv_store_fulfillment($order,$state), 'Append document');
+check(kv_invoice_option($order,$key)==='kv_invoice_data_10_'.$key, 'New PDF accessible');
+ob_start(); kv_shipment_panel($order); $panel=ob_get_clean();
+check(strpos($panel,'old.pdf')!==false && strpos($panel,'new.pdf')!==false, 'Both downloads visible');
+$_POST['revision']='3';
+$wpdb->race=true;
+denied('kv_save_documents','Concurrent update rejected');
+check(count($mail)===4, 'No notification on failed save');
+$wpdb->race=false;
+$actor=5;
+denied('kv_save_documents','Owner cannot add shipments');
+echo "PASS: $checks checks including shipment history.\n";

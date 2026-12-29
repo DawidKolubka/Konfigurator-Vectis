@@ -8,7 +8,7 @@ add_action('init', 'kv_repair_data');
 Plugin Name: Konfigurator Vectis
 Plugin URI: https://github.com/DawidKolubka/Konfigurator-Vectis
 Description: Wtyczka do zarządzania zamówieniami niezależnie od WooCommerce + konfigurator
-Version: 0.12.3
+Version: 0.13.0
 Author: Dawid Kolubka
 Author URI: https://net-help.pl.pl/
 License: GPL2
@@ -299,13 +299,13 @@ add_action('plugins_loaded', 'kv_check_db_structure');
 function kv_check_db_structure() {
     // Sprawdź wersję struktury bazy danych
     $db_version = get_option('kv_db_version', '0');
-    $current_version = '1.2'; // Aktualna wersja struktury - zwiększona dla tabeli komentarzy
+    $current_version = '1.3';
     
     if (version_compare($db_version, $current_version, '<')) {
         kv_create_orders_table(); // To automatycznie zaktualizuje strukturę i utworzy tabelę komentarzy
         global $wpdb;
         $columns = $wpdb->get_col("SHOW COLUMNS FROM {$wpdb->prefix}vectis_orders");
-        if (array_diff(array('handed_over_at', 'tracking_number'), $columns ?: array())) {
+        if (array_diff(array('handed_over_at', 'tracking_number', 'fulfillment'), $columns ?: array())) {
             error_log('KV: Aktualizacja struktury nie powiodła się; zostanie ponowiona.');
             return;
         }
