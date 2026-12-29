@@ -56,7 +56,7 @@ function kv_moje_zamowienia_shortcode($atts) {
                         </tr>
                     </thead>
                     <tbody>
-                        <?php foreach ($orders as $order): $order = (object) $order; ?>
+                        <?php foreach ($orders as $order): $order = (object) $order; $open = (int) ($_GET['kv_order'] ?? 0) === (int) $order->id; ?>
                             <tr>
                                 <td><?php echo esc_html($order->order_number); ?></td>
                                 <td><?php echo esc_html($order->customer_order_number ?: '-'); ?></td>
@@ -67,8 +67,8 @@ function kv_moje_zamowienia_shortcode($atts) {
                                     </span>
                                 </td>
                                 <td>
-                                    <button type="button" class="kv-btn kv-btn-secondary" aria-expanded="false" aria-controls="order-details-<?php echo (int) $order->id; ?>" onclick="toggleOrderDetails(<?php echo (int) $order->id; ?>, this)">
-                                        Pokaż szczegóły
+                                    <button type="button" class="kv-btn kv-btn-secondary" aria-expanded="<?php echo $open ? 'true' : 'false'; ?>" aria-controls="order-details-<?php echo (int) $order->id; ?>" onclick="toggleOrderDetails(<?php echo (int) $order->id; ?>, this)">
+                                        <?php echo $open ? 'Ukryj szczegóły' : 'Pokaż szczegóły'; ?>
                                     </button>
                                 </td>
                                 <td>
@@ -81,7 +81,7 @@ function kv_moje_zamowienia_shortcode($atts) {
                                     </div>
                                 </td>
                             </tr>
-                            <tr id="order-details-<?php echo $order->id; ?>" class="kv-order-details-row" style="display: none;">
+                            <tr id="order-details-<?php echo $order->id; ?>" class="kv-order-details-row" style="display: <?php echo $open ? 'table-row' : 'none'; ?>;">
                                 <td colspan="6">
                                     <div class="kv-order-details">
                                         <?php kv_display_order_details_frontend($order); ?>
@@ -386,9 +386,9 @@ function kv_display_order_details_frontend($order) {
     
     $comments = kv_get_order_comments($order->id);
     if ($comments) {
-        echo '<h4>Uwagi do zamówienia</h4><ul>';
+        echo '<h4>Komentarze wewnętrzne</h4><ul>';
         foreach ($comments as $comment) {
-            echo '<li><strong>' . esc_html($comment['display_name']) . '</strong>: ' . nl2br(esc_html($comment['comment_text'])) . '</li>';
+            echo '<li><strong>' . esc_html(($comment['display_name'] ?: $comment['user_login']) . ' · ' . mysql2date('d.m.Y H:i', $comment['created_at'])) . '</strong>: ' . nl2br(esc_html($comment['comment_text'])) . '</li>';
         }
         echo '</ul>';
     }

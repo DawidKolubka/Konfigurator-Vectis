@@ -100,7 +100,7 @@ if ( ! function_exists('kv_admin_page') ) {
                 
                 foreach ( $orders as $order ) {
                     $order_data = maybe_unserialize( $order['order_data'] );
-                    echo '<tr>';
+                    echo '<tr id="kv-order-' . (int) $order['id'] . '">';
                     echo '<td>' . esc_html( $order['id'] ) . '</td>';
                     echo '<td><strong>' . esc_html( $order['order_number'] ) . '</strong></td>';
                     echo '<td>' . esc_html( date('d.m.Y H:i', strtotime($order['created_at'])) ) . '</td>';
@@ -167,7 +167,7 @@ if ( ! function_exists('kv_admin_page') ) {
                     }
                     kv_order_documents_form($order);
                     // Przycisk dodawania komentarza
-                    echo '<div class="action-button add-comment"><a href="#" onclick="openCommentModal(' . $order['id'] . ')" title="Dodaj komentarz" class="button button-small">💬 Dodaj komentarz</a></div>';
+                    echo '<div class="action-button add-comment"><a href="#" onclick="openCommentModal(' . $order['id'] . '); return false" title="Dodaj komentarz" class="button button-small">💬 Dodaj komentarz</a></div>';
                     
                     if (kv_can_edit_order($order)) {
                     // Przycisk duplikowania
@@ -238,7 +238,7 @@ if ( ! function_exists('kv_admin_page') ) {
         <!-- Modal do dodawania komentarzy -->
         <div id="comment-modal" style="display: none;">
             <div class="comment-modal-content">
-                <h3>Dodaj komentarz do zamówienia</h3>
+                <h3>Dodaj komentarz wewnętrzny (niewidoczny dla klienta)</h3>
                 <form id="comment-form">
                     <input type="hidden" id="comment-order-id" name="order_id" value="">
                     

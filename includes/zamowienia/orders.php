@@ -451,6 +451,11 @@ if ( ! function_exists('kv_update_order_status_with_notification') ) {
 
 // ==================== FUNKCJE DO OBSŁUGI KOMENTARZY ====================
 
+function kv_can_comment_order($order_id) {
+    return in_array(kv_get_user_configurator_role(), array('administrator', 'biuro', 'handlowiec'), true)
+        && kv_can_view_order(kv_get_order_by_id($order_id));
+}
+
 if ( ! function_exists('kv_add_order_comment') ) {
     /**
      * Dodaje komentarz do zamówienia
@@ -461,7 +466,7 @@ if ( ! function_exists('kv_add_order_comment') ) {
      * @return int|false ID komentarza lub false w przypadku błędu
      */
     function kv_add_order_comment($order_id, $comment_text, $user_id = null) {
-        if (!kv_can_view_order(kv_get_order_by_id($order_id))) return false;
+        if (!kv_can_comment_order($order_id)) return false;
         if ($user_id !== null && (int) $user_id !== get_current_user_id()) return false;
         global $wpdb;
         
@@ -470,7 +475,7 @@ if ( ! function_exists('kv_add_order_comment') ) {
         }
         
         if ($user_id === null) {
-            $user_id = $owner_id;
+            $user_id = get_current_user_id();
         }
         
         $table_name = $wpdb->prefix . 'vectis_order_comments';
@@ -503,7 +508,7 @@ if ( ! function_exists('kv_get_order_comments') ) {
      * @return array Lista komentarzy
      */
     function kv_get_order_comments($order_id) {
-        if (!kv_can_view_order(kv_get_order_by_id($order_id))) return array();
+        if (!kv_can_comment_order($order_id)) return array();
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_order_comments';
         
@@ -531,7 +536,7 @@ if ( ! function_exists('kv_get_order_comments_count') ) {
      * @return int Liczba komentarzy
      */
     function kv_get_order_comments_count($order_id) {
-        if (!kv_can_view_order(kv_get_order_by_id($order_id))) return 0;
+        if (!kv_can_comment_order($order_id)) return 0;
         global $wpdb;
         $table_name = $wpdb->prefix . 'vectis_order_comments';
         

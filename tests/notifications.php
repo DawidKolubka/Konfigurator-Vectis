@@ -32,7 +32,25 @@ $users[5]->user_email = $excluded;
 $wpdb->rows[10] = $order;
 $actor = 1;
 kv_send_order_status_notification(10, 'submitted', 'processing');
-check($mail === array(), 'Status notification excluded');
+check($mail === array('u2@example.test'), 'Excluded owner skipped, salesperson notified');
+$mail = array();
 check(kv_send_order_email('other@example.test', 'Test', 'Test', array()) === true, 'Other mail still sent');
 check($mail === array('other@example.test'), 'Only intended recipient sent');
 echo 'PASS: ' . ($checks - $before) . " notification exclusion checks.\n";
+
+$users[5]->user_email = 'u5@example.test';
+$actor = 5;
+check(!kv_add_order_comment(10, 'private') && !kv_get_order_comments(10) && !kv_get_order_comments_count(10), 'Owner blocked from internal comments');
+$actor = 2;
+check(!kv_add_order_comment(10, 'private', 1), 'Cannot impersonate administrator');
+$comment = kv_add_order_comment(10, 'private');
+check($comment && $wpdb->rows[$comment]->user_id === 2, 'Actual comment author');
+$actor = 4;
+check(kv_can_comment_order(10), 'Office can comment after handover');
+foreach (array('processing','partially_completed','completed','cancelled') as $status) {
+    $mail = array();
+    kv_send_order_status_notification(10, 'submitted', $status);
+    check($mail === array('u5@example.test','u2@example.test'), 'Delivery recipients ' . $status);
+}
+check(strpos(kv_get_new_order_admin_email_template($order, array(), 'Test'), 'przekazane do biura') !== false, 'Handover has separate message');
+echo "PASS: $checks checks including internal comments and delivery recipients.\n";

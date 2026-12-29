@@ -50,7 +50,7 @@ function kv_send_new_order_notification($order_id, $order_data, $created_order =
     kv_notify_admin_new_order($order, $order_data, $customer_name);
     
     // Wysłij potwierdzenie do klienta (jeśli jest zalogowany)
-    if (!empty($customer_email)) {
+    if (!empty($customer_email) && !in_array($customer_email, kv_workflow_notification_emails($order), true)) {
         kv_notify_customer_order_confirmation($order, $order_data, $customer_email, $customer_name);
     }
     
@@ -68,7 +68,7 @@ function kv_notify_admin_new_order($order, $order_data, $customer_name) {
         return false;
     }
     
-    $subject = 'Nowe zamówienie w konfiguratorze Vectis - ' . $order->order_number;
+    $subject = kv_review_title($order) . ' - ' . $order->order_number;
     
     $message = kv_get_new_order_admin_email_template($order, $order_data, $customer_name);
     
@@ -107,6 +107,29 @@ function kv_notify_customer_order_confirmation($order, $order_data, $customer_em
 /**
  * Wysyła powiadomienie o zmianie statusu zamówienia
  */
+function kv_review_title($order) {
+    return !empty($order->handed_over_at) ? 'Zamówienie przekazane do biura' : 'Nowe zamówienie do sprawdzenia';
+}
+
+function kv_order_mail_url($order, $staff) {
+    $id = (int) $order->id;
+    return $staff ? admin_url('admin.php?page=konfigurator-vectis#kv-order-' . $id)
+        : site_url('/moje-konto/?kv_order=' . $id . '#order-details-' . $id);
+}
+
+function kv_delivery_recipients($order) {
+    $recipients = array();
+    foreach (array((int) $order->user_id, kv_salesperson_id($order->user_id)) as $id) {
+        if (!$id || !kv_can_view_order($order, $id)) continue;
+        if ($id !== (int) $order->user_id && kv_get_user_configurator_role($id) !== 'handlowiec') continue;
+        $user = get_userdata($id);
+        if ($user && kv_order_notification_email_allowed($user->user_email)) {
+            $recipients[strtolower(trim($user->user_email))] = $user;
+        }
+    }
+    return $recipients;
+}
+
 function kv_send_order_status_notification($order_id, $old_status, $new_status) {
     $order = kv_get_order_by_id($order_id);
     if (!$order || $order->user_id == 0) {
@@ -118,36 +141,30 @@ function kv_send_order_status_notification($order_id, $old_status, $new_status) 
         return false;
     }
     
+    $subjects = array(
+        'returned' => 'Zamówienie wymaga poprawy',
+        'new' => 'Zamówienie oczekuje na sprawdzenie',
+        'submitted' => 'Zamówienie przekazane do biura',
+        'processing' => 'Zamówienie przyjęte do realizacji',
+        'partially_completed' => 'Zamówienie częściowo zrealizowane',
+        'completed' => 'Zamówienie zrealizowane',
+        'cancelled' => 'Zamówienie niezrealizowane'
+    );
+    if (!isset($subjects[$new_status])) return false;
+    $recipients = kv_delivery_recipients($order);
     if (in_array($new_status, array('new', 'submitted'), true)) {
         kv_notify_admin_new_order($order, maybe_unserialize($order->order_data), $user->display_name);
+        foreach (kv_workflow_notification_emails($order) as $email) unset($recipients[strtolower(trim($email))]);
     }
-    $customer_email = $user->user_email;
-    $customer_name = $user->display_name ?: $user->user_login;
-    
-    $status_messages = array(
-        'returned' => 'Zamówienie zostało zwrócone do poprawy',
-        'new' => 'Twoje zamówienie zostało otrzymane i oczekuje na przetworzenie',
-        'submitted' => 'Twoje zamówienie zostało wysłane do realizacji',
-        'processing' => 'Twoje zamówienie jest w realizacji',
-        'partially_completed' => 'Twoje zamówienie zostało częściowo zrealizowane',
-        'completed' => 'Twoje zamówienie zostało zrealizowane',
-        'cancelled' => 'Twoje zamówienie zostało oznaczone jako niezrealizowane'
-    );
-    
-    if (!isset($status_messages[$new_status])) {
-        return false;
+    $sent = false;
+    foreach ($recipients as $recipient) {
+        if ($new_status === 'returned' && $recipient->ID != $order->user_id) continue;
+        $staff = kv_get_user_configurator_role($recipient->ID) !== 'klient';
+        $message = kv_get_status_change_email_template($order, $old_status, $new_status, $recipient->display_name, $staff);
+        $subject = $subjects[$new_status] . ' - ' . $order->order_number;
+        $sent = kv_send_order_email($recipient->user_email, $subject, $message, array('Content-Type: text/html; charset=UTF-8')) || $sent;
     }
-    
-    $subject = 'Aktualizacja statusu zamówienia ' . $order->order_number . ' - ' . get_option('blogname');
-    
-    $message = kv_get_status_change_email_template($order, $old_status, $new_status, $customer_name);
-    
-    $headers = array(
-        'Content-Type: text/html; charset=UTF-8',
-        'From: ' . get_option('blogname') . ' <' . get_option('admin_email') . '>'
-    );
-    
-    return kv_send_order_email($customer_email, $subject, $message, $headers);
+    return $sent;
 }
 
 /**
@@ -182,7 +199,7 @@ function kv_get_admin_notification_emails() {
  * Template email dla administratorów o nowym zamówieniu
  */
 function kv_get_new_order_admin_email_template($order, $order_data, $customer_name) {
-    $admin_url = admin_url('admin.php?page=konfigurator-vectis');
+    $admin_url = kv_order_mail_url($order, true);
     $site_name = get_option('blogname');
     
     ob_start();
@@ -201,13 +218,13 @@ function kv_get_new_order_admin_email_template($order, $order_data, $customer_na
     </head>
     <body>
         <div class="header">
-            <h1>🆕 Nowe zamówienie w konfiguratorze</h1>
+            <h1><?php echo esc_html(kv_review_title($order)); ?></h1>
             <p><?php echo esc_html($site_name); ?></p>
         </div>
         
         <div class="content">
             <p>Witaj!</p>
-            <p>Otrzymaliśmy nowe zamówienie w konfiguratorze Vectis.</p>
+            <p><?php echo !empty($order->handed_over_at) ? 'Handlowiec sprawdził zamówienie i przekazał je do biura.' : 'Zamówienie oczekuje na sprawdzenie przez handlowca.'; ?></p>
             
             <div class="order-details">
                 <h3>📋 Szczegóły zamówienia</h3>
@@ -246,7 +263,7 @@ function kv_get_new_order_admin_email_template($order, $order_data, $customer_na
  */
 function kv_get_order_confirmation_email_template($order, $order_data, $customer_name) {
     $site_name = get_option('blogname');
-    $my_account_url = site_url('/moje-konto/'); // Dostosuj URL do swojej strony
+    $my_account_url = kv_order_mail_url($order, $staff ?? false); // Dostosuj URL do swojej strony
     
     ob_start();
     ?>
@@ -280,7 +297,7 @@ function kv_get_order_confirmation_email_template($order, $order_data, $customer
                 <p><strong>Aktualny status:</strong> <?php echo esc_html(kv_get_status_label($order->status)); ?></p>
                 
                 <?php if (!empty($order->customer_order_number)): ?>
-                <p><strong>Twój numer zamówienia:</strong> <?php echo esc_html($order->customer_order_number); ?></p>
+                <p><strong>Numer zamówienia klienta:</strong> <?php echo esc_html($order->customer_order_number); ?></p>
                 <?php endif; ?>
                 
                 <?php if (!empty($order->order_notes)): ?>
@@ -317,9 +334,9 @@ function kv_get_order_confirmation_email_template($order, $order_data, $customer
 /**
  * Template email powiadomienia o zmianie statusu
  */
-function kv_get_status_change_email_template($order, $old_status, $new_status, $customer_name) {
+function kv_get_status_change_email_template($order, $old_status, $new_status, $customer_name, $staff = false) {
     $site_name = get_option('blogname');
-    $my_account_url = site_url('/moje-konto/');
+    $my_account_url = kv_order_mail_url($order, $staff ?? false);
     
     $status_colors = array(
         'new' => '#6f42c1',
@@ -367,7 +384,7 @@ function kv_get_status_change_email_template($order, $old_status, $new_status, $
             <p>Witaj <?php echo esc_html($customer_name); ?>!</p>
             
             <div class="status-update">
-                <h3>Status Twojego zamówienia został zmieniony</h3>
+                <h3>Zmiana statusu zamówienia</h3>
                 <p style="font-size: 18px; margin: 15px 0;">
                     <strong>Zamówienie:</strong> <?php echo esc_html($order->order_number); ?>
                 </p>
@@ -384,32 +401,21 @@ function kv_get_status_change_email_template($order, $old_status, $new_status, $
                 <p><strong>Data złożenia:</strong> <?php echo date('d.m.Y H:i', strtotime($order->created_at)); ?></p>
                 
                 <?php if (!empty($order->customer_order_number)): ?>
-                <p><strong>Twój numer zamówienia:</strong> <?php echo esc_html($order->customer_order_number); ?></p>
+                <p><strong>Numer zamówienia klienta:</strong> <?php echo esc_html($order->customer_order_number); ?></p>
                 <?php endif; ?>
             </div>
             
             <?php
-            // Dodaj specjalne wiadomości dla różnych statusów
-            switch ($new_status) {
-                case 'new':
-                    echo '<p>🆕 Twoje zamówienie zostało otrzymane i oczekuje na przetworzenie. Skontaktujemy się z Tobą wkrótce.</p>';
-                    break;
-                case 'submitted':
-                    echo '<p>📤 Twoje zamówienie zostało oficjalnie wysłane do realizacji. Nasze biuro rozpocznie jego przetwarzanie.</p>';
-                    break;
-                case 'processing':
-                    echo '<p>⚙️ Twoje zamówienie jest obecnie w realizacji. Skontaktujemy się z Tobą w razie potrzeby dodatkowych informacji.</p>';
-                    break;
-                case 'partially_completed':
-                    echo '<p>🔄 Część Twojego zamówienia została zrealizowana. Reszta jest w trakcie przygotowania. Skontaktujemy się z Tobą wkrótce.</p>';
-                    break;
-                case 'completed':
-                    echo '<p>🎉 Gratulacje! Twoje zamówienie zostało w pełni zrealizowane. Skontaktuj się z nami, aby ustalić szczegóły odbioru lub dostawy.</p>';
-                    break;
-                case 'cancelled':
-                    echo '<p>❌ Twoje zamówienie zostało oznaczone jako niezrealizowane. Jeśli masz pytania, skontaktuj się z naszym biurem obsługi klienta.</p>';
-                    break;
-            }
+            $messages = array(
+                'returned' => 'Handlowiec zwrócił zamówienie do poprawy. Po edycji prześlij je ponownie do sprawdzenia.',
+                'new' => 'Zamówienie oczekuje na sprawdzenie przez handlowca.',
+                'submitted' => 'Handlowiec przekazał sprawdzone zamówienie do biura.',
+                'processing' => 'Biuro przyjęło zamówienie do realizacji. Magazyn przygotowuje produkty.',
+                'partially_completed' => 'Część zamówienia została zrealizowana. Pozostałe produkty czekają na realizację.',
+                'completed' => 'Wszystkie pozycje zamówienia zostały zrealizowane.',
+                'cancelled' => 'Zamówienie oznaczono jako niezrealizowane. W razie pytań prosimy o kontakt z biurem.'
+            );
+            echo '<p>' . esc_html($messages[$new_status] ?? '') . '</p>';
             ?>
             
             <div style="text-align: center; margin: 20px 0;">
