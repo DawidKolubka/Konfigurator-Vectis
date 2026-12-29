@@ -709,6 +709,11 @@ function render_item_row($row_number, $item_data, $uklad_options, $kolor_ramki_o
     
     // Pobierz indeks kształtu z danych pozycji
     $ksztalt_index = isset($item_data['ksztalt']) ? $item_data['ksztalt'] : 0;
+    // Każda pozycja ma własny kształt, także po dodaniu lub edycji kolejnej.
+    $shape_name = strtolower(trim($ksztalt_options[$ksztalt_index]['name'] ?? ''));
+    $shape_class = preg_match('/^(?:dot +)?(square|round|cube)$/', $shape_name, $shape_match)
+        ? $shape_match[1] : '';
+
     // Pobierz kod układu - zabezpieczenia dla pustych wartości
     $uklad_code = '';
     if (!empty($layoutName) && isset($uklad_options[$uklad_index])) {
@@ -953,7 +958,7 @@ function render_item_row($row_number, $item_data, $uklad_options, $kolor_ramki_o
         <td>
             <!-- dla zapisanych wcześniej pozycji -->
                          <div class="ramka-slots <?php echo esc_attr($orientation_class); ?>" data-slots="<?php echo esc_attr($ileSlotow); ?>">
-                <div class="ramka-image-container">
+                <div class="ramka-image-container<?php echo $shape_class ? ' ' . esc_attr($shape_class) : ''; ?>">
                     <?php for ($i = 0; $i < $ileSlotow; $i++):
                         $mechID = isset($slotData[$i]['mechanizm']) ? $slotData[$i]['mechanizm'] : '';
                         $slotImg = kv_slot_image($mechanizm_options[$mechID] ?? array());
@@ -1315,30 +1320,4 @@ function updateFrameColorPreview(selectElement, itemId) {
         previewContainer.innerHTML = '<div style="padding: 20px; background: #f0f0f0; border: 1px solid #ccc; border-radius: 3px; text-align: center; color: #666;">Brak podglądu</div>';
     }
 }
-</script>
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    // Funkcja do dodawania klasy kształtu do kontenera ramki
-    function applyShapeClass() {
-        // Pobierz nazwę kształtu z sessionStorage
-        const shapeName = sessionStorage.getItem('selected_shape_name');
-        if (!shapeName) return;
-        
-        // Konwertuj nazwę na małe litery i usuwamy białe znaki
-        const shapeClass = shapeName.toLowerCase().trim();
-        
-        // Pobierz wszystkie kontenery ramek
-        const imageContainers = document.querySelectorAll('.ramka-image-container');
-        imageContainers.forEach(container => {
-            // Usuń wszystkie potencjalne klasy kształtów
-            container.classList.remove('square', 'round', 'cube');
-            
-            // Dodaj odpowiednią klasę zależnie od nazwy kształtu
-            container.classList.add(shapeClass);
-        });
-    }
-    
-    // Wywołaj funkcję przy ładowaniu strony
-    applyShapeClass();
-});
 </script>

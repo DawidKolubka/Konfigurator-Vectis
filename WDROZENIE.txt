@@ -1,3 +1,9 @@
+KONFIGURATOR VECTIS 0.15.2 — slajd 42
+
+W kroku 5 każda ramka ma kształt swojej pozycji. Bez zmian w bazie.
+Po aktualizacji odśwież konfigurator. Dodaj Square X1, a następnie Round X2.
+Sprawdź oba obrysy w podsumowaniu i powtórz próbę w odwrotnej kolejności.
+
 KONFIGURATOR VECTIS 0.15.1 — kody produktów i tabela zamówień
 
 Aktualizacja z 0.15.0 bez zmian w bazie. Panel Zamówienia korzysta z tego
