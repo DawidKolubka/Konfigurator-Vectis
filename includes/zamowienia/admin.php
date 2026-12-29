@@ -687,10 +687,13 @@ if ( ! function_exists('kv_display_order_details') ) {
         
         // Wyświetl pozycje z zamówienia
         if (isset($order_data['items']) && is_array($order_data['items'])) {
-            foreach ($order_data['items'] as $index => $item) {
+            foreach (array_values($order_data['items']) as $index => $item) {
+                if (!is_array($item)) continue;
+                $item = kv_flat_order_item($item);
                 echo '<div class="order-item">';
                 echo '<h4>Pozycja ' . ($index + 1) . '</h4>';
                 
+                kv_order_preview($item);
                 // Podstawowe informacje
                 if (isset($item['seria'])) {
                     echo '<div class="order-detail-row"><span class="order-detail-label">Seria:</span> ' . esc_html($item['seria']) . '</div>';

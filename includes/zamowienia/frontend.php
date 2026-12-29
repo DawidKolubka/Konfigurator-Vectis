@@ -1,5 +1,6 @@
 <?php
 defined('ABSPATH') or die('Brak dostępu');
+require_once dirname(__DIR__) . '/order-preview.php';
 
 // Upewnij się, że środowisko WordPress jest załadowane na frontendzie
 if (!defined('ABSPATH')) {
@@ -406,11 +407,12 @@ function kv_display_order_details_frontend($order) {
         
         foreach (array_values($order_data['items']) as $index => $item) {
             if (!is_array($item)) continue;
+            $item = kv_flat_order_item($item);
             // Konfigurator zapisuje sloty jako mechanizm_0, technologia_0 itd.
             if (!isset($item['mechanizmy'])) {
                 $item['mechanizmy'] = array();
                 for ($slot = 0; $slot < 10; $slot++) {
-                    if (!empty($item['mechanizm_' . $slot])) {
+                    if (isset($item['mechanizm_' . $slot]) && $item['mechanizm_' . $slot] !== '') {
                         $item['mechanizmy'][$slot] = array(
                             'mechanizm_id' => $item['mechanizm_' . $slot],
                             'technologia_id' => $item['technologia_' . $slot] ?? '',
@@ -422,6 +424,7 @@ function kv_display_order_details_frontend($order) {
             echo '<div class="order-item-frontend">';
             echo '<h5>Pozycja ' . ($index + 1) . '</h5>';
             
+            kv_order_preview($item);
             // Kod produktu
             $product_code = kv_generate_product_code_frontend($item, $seria_options, $ksztalt_options, $uklad_options, $kolor_ramki_options, $mechanizm_options);
             if ($product_code) {

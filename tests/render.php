@@ -26,3 +26,23 @@ foreach(array(1,2,4,5) as $id) {
  if($id!==5) { ob_start(); kv_admin_page(); $admin=ob_get_clean(); check(strpos($admin,'Panel administracyjny')!==false,'Admin page renders '.$id); }
 }
 echo "PASS: frontend and admin render for four roles; $checks assertions including workflow suite.\n";
+
+$options['kv_uklad_options'][2] = array('name'=>'X2 pionowy');
+$options['kv_mechanizm_options'][0] = array('name'=>'Gniazdo','image'=>'fallback.svg','frame_image'=>'frame.svg');
+$options['kv_mechanizm_options'][1] = array('name'=>'Włącznik','image'=>'switch.svg');
+$options['kv_kolor_ramki_options'][2] = array('name'=>'Biel','image'=>'white.svg');
+$preview_item = array('uklad'=>2,'kolor_ramki'=>2,'quantity'=>2,'mechanizm_0'=>0,'mechanizm_1'=>1);
+$data = array('items'=>array($preview_item));
+$actor = 4;
+$wpdb->rows[11]->order_data = serialize($data);
+ob_start(); kv_display_order_details($data); $admin=ob_get_clean();
+$html=kv_moje_zamowienia_shortcode(array());
+foreach (array($admin,$html) as $page) {
+    foreach (array('frame.svg','switch.svg','white.svg','flex-direction:column') as $part) {
+        check(strpos($page,$part)!==false,'Missing preview ' . $part);
+    }
+    check(strpos($page,'fallback.svg')===false,'Prefer frame image');
+}
+ob_start(); kv_order_preview(kv_flat_order_item(array('mechanizmy'=>array(1=>array('mechanizm_id'=>99))))); $old=ob_get_clean();
+check(strpos($old,'ID 99')!==false,'Missing catalog fallback');
+echo "PASS: $checks checks including order graphics.\n";

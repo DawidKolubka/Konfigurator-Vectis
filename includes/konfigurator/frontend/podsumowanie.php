@@ -956,14 +956,7 @@ function render_item_row($row_number, $item_data, $uklad_options, $kolor_ramki_o
                 <div class="ramka-image-container">
                     <?php for ($i = 0; $i < $ileSlotow; $i++):
                         $mechID = isset($slotData[$i]['mechanizm']) ? $slotData[$i]['mechanizm'] : '';
-                        $slotImg = '';
-                        if (isset($mechID) && $mechID !== '' && isset($mechanizm_options[$mechID])) {
-                            if (!empty($mechanizm_options[$mechID]['frame_image'])) {
-                                $slotImg = $mechanizm_options[$mechID]['frame_image'];
-                            } elseif (!empty($mechanizm_options[$mechID]['image'])) {
-                                $slotImg = $mechanizm_options[$mechID]['image'];
-                            }
-                        }
+                        $slotImg = kv_slot_image($mechanizm_options[$mechID] ?? array());
                     ?>
                         <div class="slot">
                             <?php if ($slotImg): ?>
